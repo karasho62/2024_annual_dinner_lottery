@@ -892,6 +892,15 @@ button {
   pointer-events: none;
 }
 
+.avatar-stage-slot[data-floor="on"] {
+  inset: 0 auto auto 0;
+  transform-origin: top left;
+  transition: opacity .2s ease;
+}
+
+.restock-worker .worker-sprite { transition: opacity .15s ease; }
+.restock-worker.behind-host .worker-sprite { opacity: 0; }
+
 .avatar-speech-pill {
   position: fixed;
   z-index: 36;

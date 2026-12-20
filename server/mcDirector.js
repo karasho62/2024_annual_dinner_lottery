@@ -5,6 +5,7 @@ const show = require("./showController");
 const tts = require("./ttsService");
 const { automaticPhrase } = require("./edgeScripts");
 const { buildClipUrl } = require("./recordedClipsStore");
+const directions = require("./stageDirections");
 
 const MODES = ["auto", "manual", "face", "upper", "full", "audio", "video", "human"];
 const CAMERA = new Set(["face", "upper", "full"]);
@@ -28,6 +29,7 @@ function createDirector({
   let emotion = initial?.emotion ?? "neutral";
   let autoGestureSwap = true;
   let micLocked = false;
+  let staging = directions.home();
   let pendingRole = null;
   let pendingRoleId = null;
   // An interrupted draw still owns its role. Never reconstruct a cue or
@@ -70,7 +72,7 @@ function createDirector({
   const enabled = () => !blocked() && !NO_SPEECH.has(mode);
   const failureAtPosition = () => Boolean(lastFailed && sequence?.items[sequence.next] === lastFailed.item);
   const view = () => ({
-    mode, autoGestureSwap, micLocked, noRig: NO_RIG.has(mode), personality, emotion, pendingRole, pendingRoleId,
+    mode, autoGestureSwap, micLocked, staging, noRig: NO_RIG.has(mode), personality, emotion, pendingRole, pendingRoleId,
     playbackRevision: playbackToken(), pendingMode, paused, revision, message,
     segment: segment?.kind || null, mute: mute.status, panicRevision, lastEnded,
     sfxMuted, sfxVolume,
@@ -274,6 +276,7 @@ function createDirector({
     if (sequence && hold) sequence.hold = true;
     message = reason;
     if (!keepWardrobe || panic) {
+      if (panic) staging = directions.home(staging.version + 1, staging.renderer);
       operatorPose = undefined;
       restingArms = [];
       if (av().props?.length) updateAvatar({ action: "set-expression", props: [] });
@@ -794,6 +797,22 @@ function createDirector({
       return fail("播報狀態已改變，請核對後重試");
     }
     switch (action) {
+      case "stage-3d": {
+        if (stalePlayback || cmd.expectedPlaybackRevision !== playbackToken() ||
+            (cmd.kind !== "home" && cmd.expectedStagingVersion !== staging.version)) {
+          return fail("舞台狀態已更新，請核對後再操作");
+        }
+        if (blocked() || NO_RIG.has(mode) || !channel.view().connected) return fail("請先連接主投影並顯示角色");
+        const next = directions.direct(staging, cmd);
+        if (!next) return fail("不支援的舞台指令或位置");
+        if (next.cue && active?.item.kind === "name" && next.cue.action !== "idle") {
+          return fail("讀名中，請稍後再播放動作");
+        }
+        staging = next.staging;
+        channel.send("staging", next);
+        notify("mc-staging");
+        return ok();
+      }
       case "set-mode": return switchMode(cmd.mode);
       case "set-voice":
       case "set-role": return setRole(cmd);

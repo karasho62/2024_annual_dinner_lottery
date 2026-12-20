@@ -23,6 +23,7 @@ server/*
 !server/showController.js
 !server/speechPlan.js
 !server/stageChannel.js
+!server/stageDirections.js
 !server/ttsService.js
 !server/assets/
 server/assets/*

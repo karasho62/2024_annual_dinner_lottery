@@ -93,15 +93,18 @@ for (const [app, name, owner, bind, schedule] of [
     const timeouts = app === stage ? ["pollTimer", "endedRetryTimer", "lockoutTimer", "toastTimer"] : ["pollTimer"];
     let closed = 0;
     const state = { eventSource: { close() { closed++; } } };
+    let placementClosed = 0;
     for (const key of [...intervals, ...timeouts]) state[key] = key;
     const cleared = [];
     const clearTimeout = key => cleared.push("timeout:" + key);
     const api = app.load([teardown, schedule], {
+      placement: { destroy() { placementClosed++; } },
       [owner]: state, clearTimeout, clearInterval: key => cleared.push("interval:" + key),
       setTimeout: assert.fail, window: { clearTimeout, setTimeout: assert.fail }
     });
     api[teardown]();
     api[schedule]();
+    assert.equal(placementClosed, Number(app === stage));
     assert.equal(closed, 1);
     assert.equal(state.tornDown, true);
     assert.equal(state.eventSource, null);

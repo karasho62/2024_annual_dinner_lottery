@@ -49,6 +49,51 @@ function distFixture(t) {
   return dist;
 }
 
+test("Studio launcher reports a partial 3D package, an embedded model and external texture rejection", t => {
+  const { studioInfo } = require(ENTRY);
+  const dir = fixture(t);
+  const inspect = () => studioInfo({ studioDir: dir }).volume;
+  const put = (name, data) => {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data));
+  };
+  put("package.json", { name: "langcore-live2d-studio", version: "0.0.1" });
+  put("config/vite.config.ts", {});
+  put("node_modules/vite/package.json", { name: "vite", version: "1.0.0" });
+  const base = "public/characters/onigiri_mc/";
+  put(base + "rig.json", { schema: 2, version: "2.3.0", modelName: "onigiri-mc",
+    parts: [{ src: "./characters/onigiri_mc/parts/face_base.png" }] });
+  put(base + "parts/face_base.png", Buffer.from("base"));
+  const warnings = [];
+  t.mock.method(console, "log", line => warnings.push(JSON.parse(line)));
+  assert.equal(inspect(), undefined);
+  const poses = Object.fromEntries(["arm_L", "arm_R", "arm_both_heart", "arm_both_heart_glow",
+    "arm_both_heart_hollow", "arm_both_onigiri"].map(id => [id, {}]));
+  put(base + "motion-v25.json", { version: 1, poses, clips: { idle: { duration: 1, loop: true, keys: [[0, "arm_L"]] } } });
+  assert.deepEqual(inspect(), { fallback: true });
+  function sample(images) {
+    const body = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4 }],
+      meshes: [{}], skins: [{}], nodes: [{}], images });
+    const n = Math.ceil(body.length / 4) * 4;
+    const out = Buffer.alloc(32 + n);
+    [0x46546c67, 2, out.length, n, 0x4e4f534a].forEach((x,i) => out.writeUInt32LE(x, 4*i));
+    out.write(body.padEnd(n), 20);
+    out.writeUInt32LE(4, n + 20);
+    out.writeUInt32LE(0x004e4942, n + 24);
+    put(base + "onigiri-v25.glb", out);
+    return out;
+  }
+  const bytes = sample([]);
+  assert.deepEqual(inspect(), { modelBytes: bytes.length, clips: 1, poses: 6 });
+  put(base + "onigiri-v25.glb", bytes.subarray(0, -1));
+  assert.deepEqual(inspect(), { fallback: true });
+  sample([{ uri: "https://example.invalid/image.png" }]);
+  assert.deepEqual(inspect(), { fallback: true });
+  assert.equal(warnings.length, 3);
+  assert.ok(warnings.every(w => w.event === "warning" && !w.reason.includes(dir)));
+});
+
 test("Studio launcher checks the optional armature without weakening base-rig checks", t => {
   const { studioInfo } = require(ENTRY);
   const { armature, products } = require("../scripts/onigiri_mc_v24_manifest.json");

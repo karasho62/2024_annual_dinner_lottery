@@ -1,5 +1,6 @@
 import "./index.css";
 import { createProjection } from "./projection";
+import { createStagePlacement } from "./stagePlacement";
 const { createRoundClient, cancelStageReveal } = require("./roundClient.cjs");
 const { stageAvatarHeaders, fetchJson, postJson } = require("./stageClientSeams.cjs");
 const { mcShortcut, cueAllowed } = require("./mcKeys.cjs");
@@ -249,8 +250,14 @@ function updateTakeoverButton(info) {
   setButtonHidden(btn, true);
 }
 
+const placement = createStagePlacement(dom, payload => {
+  if (state.avatarFrameReady && projection.owns() && !projection.panicked()) projection.post(payload);
+}, () => invalidateGazeCache({ actor: true, card: false }), syncProjectionLayout);
 const projection = createProjection({
   iframe: dom.avatarIframe,
+  onStageBounds: placement.bounds,
+  onStaging: placement.command,
+  stageStats: placement.stats,
   phase: () => state.machine.phase,
   audioUnlocked: () => state.stageAudioUnlocked,
   onOwner(owns, meta = {}) {
@@ -1005,6 +1012,7 @@ function syncAwardLayer(stageState) {
         dom.awardCover.hidden = true;
         dom.awardReveal.hidden = true;
         dom.awardGrid.replaceChildren();
+        syncAvatarLayer();
         if (!isRestockPausedByOverlay()) {
           dom.lineStatus.textContent = "店員繼續補貨中";
           render();
@@ -1483,7 +1491,8 @@ function syncProjectionLayout() {
   const activeGrid = state.awardVisible ? dom.awardGrid : dom.winnerGrid;
   const count = state.awardVisible && dom.awardReveal.hidden ? 0 : activeGrid.childElementCount;
   const notes = activeGrid.dataset.hasSubItems === "true";
-  const slot = dom.avatarStageSlot.dataset.slot;
+  const side = placement.side();
+  const slot = side && dom.avatarStageSlot.dataset.slot !== "hidden" ? "corner-" + side : dom.avatarStageSlot.dataset.slot;
   const video = state.latestVideoState;
   const key = [activeGrid.id, innerWidth, innerHeight, count, notes, slot, video?.active, video?.corner, video?.mode, video?.cornerSize].join("|");
   if (layoutKey === key) return;
@@ -1504,6 +1513,7 @@ function syncProjectionLayout() {
 window.addEventListener("resize", () => {
   invalidateGazeCache();
   syncProjectionLayout();
+  placement.resize();
   repositionStandbyWorkers();
 });
 
@@ -1519,7 +1529,7 @@ function syncAvatarLayer() {
     revealWinnerCount: state.revealWinnerCount
   });
 
-  const url = projection.owns() && vm.shouldMountIframe ? vm.embedUrl : "";
+  const url = projection.owns() && vm.shouldMountIframe ? placement.url(vm.embedUrl) : "";
   if (state.avatarEmbedMountedUrl !== url) {
     state.avatarEmbedMountedUrl = url;
     state.avatarFrameReady = false;
@@ -1528,6 +1538,10 @@ function syncAvatarLayer() {
   }
 
   const effectiveVisible = vm.visible && state.avatarFrameReady;
+  const scene = state.awardVisible || dom.awardMoment.getAttribute("aria-hidden") === "false"
+    ? (dom.awardReveal.hidden ? "cover" : "names") :
+    state.revealSubStage === "cards" ? "names" : vm.slot === "roof-hype" ? "draw" : "shop";
+  placement.sync(effectiveStageState, vm, state.avatarFrameReady, effectiveVisible, scene);
 
   const prevSlot = dom.avatarStageSlot.dataset.slot;
   const nextSlot = effectiveVisible ? vm.slot : "hidden";
@@ -1895,6 +1909,7 @@ async function pollStageState() {
 
 function teardownStageResources() {
   state.tornDown = true;
+  placement.destroy();
   state.eventSource?.close();
   state.eventSource = null;
   clearInterval(state.avatarGazeTimer);

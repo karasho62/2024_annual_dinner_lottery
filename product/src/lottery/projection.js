@@ -64,6 +64,7 @@ function sanitizeTracking(tr) {
 const { frameMeter } = require("./frameMeter.cjs");
 
 export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss, onTakeoverState, onPanic, isVideoQuiet = () => true, audioUnlocked, phase,
+  onStageBounds, onStaging, stageStats,
   panicTimeoutMs = 4500, awardSyncTimeoutMs = 2500 }) {
   const stageId = crypto.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
   const preview = new URLSearchParams(location.search).has("preview");
@@ -569,6 +570,11 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     }
     frameLoaded = true;
     if (m.type === "AVATAR_STAGE_READY") ready();
+    if (rigReady && owns() && !isPanicked && stageInstance && m.stageInstance === stageInstance &&
+        (m.type === "AVATAR_STAGE_BOUNDS" || m.type === "AVATAR_STAGE_READY" ||
+          (m.type === "AVATAR_STAGE_STATUS" && m.status === "renderer-changed"))) {
+      onStageBounds?.(m);
+    }
     if (m.type === "AVATAR_STAGE_NOT_READY") {
       firstMountUntil = 0;
       loseRenderer(m.status === "context-lost" ? "角色畫面中斷，等候首幀" :
@@ -762,7 +768,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       const wantPose = !primary || refreshPose;
       pendingPoseEvent = undefined;
       const r = await send("/api/stage/presence", { claim: true, instanceId: epoch, ...(wantPose && { poseSnapshot: true }), stats: {
-        ...stats, rigReady, selected, phase: phase(),
+        ...stats, ...(rigReady && stageStats?.()), rigReady, selected, phase: phase(),
         warning: [document.hidden && "主投影分頁已隱藏，請切回舞台畫面", deviceWarning, stats.warning, rigWarning].filter(Boolean).join(" · ")
       } }, timeoutMs);
       if (!online || revokeGen !== genAtSend) return;
@@ -1091,6 +1097,14 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
         break;
       case "play": play(m); break;
       case "operator": void operator(m); break;
+      case "staging":
+        if (rigReady && !isPanicked && latest?.avatar?.enabled && !latest?.video?.active) {
+          onStaging?.(m);
+          if (m.reset && m.staging?.renderer === "3d" && m.retry && stageInstance) {
+            post({ type: "AVATAR_STAGE_RETRY", stageInstance });
+          }
+        }
+        break;
     }
   }
   function onConnected() {

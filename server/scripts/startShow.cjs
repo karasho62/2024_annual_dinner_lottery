@@ -521,6 +521,49 @@ function companionInfo(rig, rigFile) {
   return { fallback: true };
 }
 
+// Optional local 3D package. Inspect the two fixed siblings without loading
+// the mesh buffers into the show process. Studio is responsible for decoding,
+// actual rendering, animation and the first-frame health check.
+function volumeInfo(rigFile) {
+  const model = path.join(path.dirname(rigFile), "onigiri-v25.glb");
+  const library = path.join(path.dirname(rigFile), "motion-v25.json");
+  try {
+    const modelStat = fs.lstatSync(model, { throwIfNoEntry: false });
+    const libraryStat = fs.lstatSync(library, { throwIfNoEntry: false });
+    if (!modelStat && !libraryStat) return;
+    if (!modelStat?.isFile() || !libraryStat?.isFile() || modelStat.size > 192 * 1024 * 1024 ||
+        libraryStat.size > 16 * 1024 * 1024) throw new Error("incomplete");
+    const fd = fs.openSync(model, "r");
+    try {
+      const header = Buffer.alloc(20);
+      if (fs.readSync(fd, header, 0, 20, 0) !== 20 || header.readUInt32LE(0) !== 0x46546c67 ||
+          header.readUInt32LE(4) !== 2 || header.readUInt32LE(8) !== modelStat.size ||
+          header.readUInt32LE(16) !== 0x4e4f534a) throw new Error("header");
+      const bytes = header.readUInt32LE(12);
+      if (bytes > 32 * 1024 * 1024 || bytes % 4 !== 0 || bytes + 28 >= modelStat.size) throw new Error("size");
+      const meta = Buffer.alloc(bytes + 8);
+      if (fs.readSync(fd, meta, 0, meta.length, 20) !== meta.length ||
+          meta.readUInt32LE(bytes + 4) !== 0x004e4942 || meta.readUInt32LE(bytes) + bytes + 28 !== modelStat.size) {
+        throw new Error("buffer");
+      }
+      const scene = JSON.parse(meta.toString("utf8", 0, bytes));
+      if (scene.asset?.version !== "2.0" || scene.buffers?.length !== 1 || scene.buffers[0].uri !== undefined ||
+          !scene.meshes?.length || !scene.skins?.length || !scene.nodes?.length ||
+          (scene.images || []).some(image => image.uri !== undefined || !Number.isInteger(image.bufferView))) {
+        throw new Error("not embedded");
+      }
+    } finally { fs.closeSync(fd); }
+    const motion = json(library);
+    const required = ["arm_L", "arm_R", "arm_both_heart", "arm_both_heart_glow", "arm_both_heart_hollow", "arm_both_onigiri"];
+    if (motion.version !== 1 || !required.every(id => Object.hasOwn(motion.poses, id)) ||
+        !motion.clips?.idle?.keys?.length) throw new Error("motion");
+    return { modelBytes: modelStat.size, poses: Object.keys(motion.poses).length, clips: Object.keys(motion.clips).length };
+  } catch {
+    log("warning", { reason: "Studio 3D package incomplete. Keep the 2D fallback and verify the actor before use." });
+    return { fallback: true };
+  }
+}
+
 function studioInfo(c) {
   const file = name => path.join(c.studioDir, name);
   check(regular(file("package.json")) && regular(file("config/vite.config.ts")) &&
@@ -540,8 +583,9 @@ function studioInfo(c) {
   const lockSha = sha(fs.readFileSync(lockFile)).slice(0, 16);
   const viteCacheName = "vite-" + vite.version + "-" + lockSha;
   const armature = companionInfo(rig, file("public/" + RIG));
+  const volume = volumeInfo(file("public/" + RIG));
   return { version: pkg.version, vite: vite.version, lockSha, viteCacheName, rig: rig.version, sha256: sha(bytes),
-    ...(armature && { armature }) };
+    ...(armature && { armature }), ...(volume && { volume }) };
 }
 
 function readPracticeVideo(file) {

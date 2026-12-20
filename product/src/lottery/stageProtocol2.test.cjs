@@ -74,7 +74,7 @@ function eventTarget() {
   };
 }
 
-async function mountedProjection({ realMeter = false, ready = true, route = noop, now = () => 100 } = {}) {
+async function mountedProjection({ realMeter = false, ready = true, route = noop, now = () => 100, onStageBounds, onStaging } = {}) {
   const events = [];
   const window = eventTarget();
   const document = eventTarget();
@@ -141,7 +141,7 @@ async function mountedProjection({ realMeter = false, ready = true, route = noop
     requestAnimationFrame: schedule("frame"), cancelAnimationFrame: clear("frame")
   });
   const projection = createProjection({
-    iframe, phase: () => "standby", onOwner: noop, onRefresh: noop, onRig: noop,
+    iframe, phase: () => "standby", onOwner: noop, onRefresh: noop, onRig: noop, onStageBounds, onStaging,
     onPanic() {
       events.push("onPanic");
       projection.embed("");
@@ -172,6 +172,27 @@ async function mountedProjection({ realMeter = false, ready = true, route = noop
   }
   return { projection, events, send, iframe, window, document, mediaDevices, stream, timers, cleanup, channel, studioMessage, drainPresence };
 }
+
+test("staging accepts only ready, active and matching instances and does not replay directions after loss", async () => {
+  const seen = [];
+  const stage = await mountedProjection({ ready: false, onStageBounds: m => seen.push(m.type), onStaging: m => seen.push(m.type) });
+  const packet = { type: "staging", staging: { version: 1 } };
+  stage.send(packet);
+  stage.studioMessage("AVATAR_STAGE_BOUNDS");
+  assert.deepEqual(seen, []);
+  stage.studioMessage("AVATAR_STAGE_READY");
+  stage.window.emit("message", { source: stage.iframe.contentWindow, origin: new URL(defaultUrl).origin,
+    data: { type: "AVATAR_STAGE_BOUNDS", protocol: 2, role: "stage_primary",
+      characterId: "onigiri_mc", externalAudio: true, stageInstance: "previous" } });
+  stage.studioMessage("AVATAR_STAGE_BOUNDS");
+  stage.send({ ...packet, stageId: "other" });
+  stage.send(packet);
+  stage.send({ ...packet, seq: 1 });
+  stage.send({ type: "revoke" });
+  stage.send(packet);
+  stage.studioMessage("AVATAR_STAGE_BOUNDS");
+  assert.deepEqual(seen, ["AVATAR_STAGE_READY", "AVATAR_STAGE_BOUNDS", "staging"]);
+});
 
 test("device refresh pairs local outputs with Studio camera IDs and retains both selections", async () => {
   const stage = await mountedProjection();

@@ -1,4 +1,5 @@
 import "./director.css";
+import { setupDirectorStage } from "./directorStage";
 import { classifyTrackingRegions, createCameraPreviewController } from "./cameraPreview";
 const {
   effectiveRole, formatPackInfo, formatTrackingCues, monitorSession,
@@ -66,6 +67,7 @@ function mount(root) {
       <span id="mc-offline" class="mc-good" hidden>語音 · 限本機</span>
     </div>
     <p class="mc-notice" id="mc-notice" role="status" hidden></p>
+    <section id="mc-staging" aria-labelledby="mc-floor-title"></section>
     <div class="mc-performance">
       <div class="mc-mode-grid">
         ${modeGroup(0, 3, "鏡頭追蹤")}
@@ -355,6 +357,7 @@ function setupRecordedClips({ state, request, refresh, confirm }) {
 
 export function setupDirector({ root, state, request, refresh, error, control, speak, blocked, confirm }) {
   mount(root);
+  const renderStage = setupDirectorStage(state, control);
   const renderRecordedClips = setupRecordedClips({ state, request, refresh, confirm });
   function keyboardNotice(el) {
     const note = $("mc-keyboard-note");
@@ -512,6 +515,7 @@ export function setupDirector({ root, state, request, refresh, error, control, s
     const disabled = !a.enabled;
     const panic = disabled || d.panicked;
     renderRecordedClips(s);
+    renderStage(s);
     preview.syncContext({ cameraActive: camera && !!st.cameraActive, panic, connected: st.connected });
     const transition = monitor.sync(camera, st.connected, panic);
     if (transition === "close") preview.stop("closed");

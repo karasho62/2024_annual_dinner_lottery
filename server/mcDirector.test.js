@@ -1670,6 +1670,59 @@ scenario("a delayed wardrobe edit cannot cross a stopped route or repopulate an 
   }
 });
 
+scenario("3D staging never interrupts names and resets before old commands can return", t => {
+  const h = setup(t);
+  const make = (kind, value) => ({ kind, value, expectedStagingVersion: h.view().staging.version,
+    expectedPlaybackRevision: h.view().playbackRevision });
+  const send = (kind, value) => h.control("stage-3d", make(kind, value));
+  for (const [kind, value] of [["renderer", "3d"], ["mode", "free"], ["x", .12], ["yaw", 90], ["follow", true]]) {
+    send(kind, value);
+    assert.equal(h.view().staging[kind], value);
+  }
+  assert.equal(h.view().staging.x, null);
+  const stale = make("x", .5);
+  send("cue", "bow");
+  assert.equal(h.last("staging").cue.action, "bow");
+  assert.ok(!("cue" in h.view().staging));
+  h.page();
+  const name = h.last();
+  h.ack("started");
+  assert.equal(h.cmd("stage-3d", make("cue", "jump")).ok, false);
+  send("home");
+  assert.equal(h.view().staging.follow, false);
+  assert.equal(h.view().staging.yaw, 0);
+  assert.equal(h.view().staging.mode, "smart");
+  assert.equal(h.cmd("stage-3d", stale).ok, false);
+  assert.equal(h.view().active.id, name.cueId);
+  h.ack("ended");
+  assert.equal(h.view().progress.completed, 1);
+  const oldHome = make("home");
+  h.control("panic-hide");
+  assert.equal(h.cmd("stage-3d", make("x", .5)).ok, false);
+  h.control("restore", { panicRevision: h.view().panicRevision });
+  assert.equal(h.cmd("stage-3d", oldHome).ok, false);
+});
+
+scenario("3D stage cannot route arbitrary cue values, protocol fields or commands to hidden stages", t => {
+  const h = setup(t);
+  const direct = (kind, value) => h.cmd("stage-3d", { kind, value,
+    expectedStagingVersion: h.view().staging.version, expectedPlaybackRevision: h.view().playbackRevision });
+  for (const [kind, value] of [["x", NaN], ["x", 1.2], ["x", ".5"], ["yaw", -181], ["follow", "yes"],
+    ["renderer", {}], ["cue", "__proto__"], ["cue", ["idle"]], ["mode", "video"], ["other", {}]]) {
+    assert.equal(direct(kind, value).ok, false);
+  }
+  assert.equal(h.cmd("stage-3d", { kind: "home" }).ok, false);
+  h.video(true);
+  assert.equal(direct("x", .1).ok, false);
+  h.video(false);
+  h.mode("human");
+  assert.equal(direct("cue", "bow").ok, false);
+  h.mode("manual");
+  h.age(8000);
+  assert.equal(direct("cue", "turn").ok, false);
+  assert.deepEqual(h.events("staging"), []);
+});
+
 scenario("during a name only prop choices are queued and skipped gestures never arm", t => {
   const h = setup(t);
   h.page();

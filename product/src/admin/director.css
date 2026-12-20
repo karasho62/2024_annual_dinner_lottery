@@ -23,6 +23,20 @@ html { scroll-padding-block:80px 150px; }
   margin-bottom:12px; font-size:14px; line-height:1.6; font-weight:600; border-radius:4px;
 }
 #mc-controls { margin-block:8px 20px; font-size:14px; }
+#mc-staging { margin:16px 0; padding:16px 20px; background:var(--paper); border:1px solid var(--edge); border-radius:14px; }
+.mc-floor-heading, .mc-floor-buttons { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.mc-floor-heading { justify-content:space-between; }
+#mc-floor-title { font-size:16px; margin:0 0 4px; }
+#mc-floor-status, #mc-floor-controls small { font-size:13px; color:#465d54; }
+#mc-floor-controls { display:grid; gap:14px; margin-top:16px; padding-top:14px; border-top:1px solid var(--edge); }
+#mc-floor-controls[hidden] { display:none; }
+.mc-floor-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); gap:18px 28px; }
+.mc-floor-pair label { display:flex; justify-content:space-between; font-weight:700; }
+.mc-floor-pair output { color:#21574a; font-variant-numeric:tabular-nums; }
+.mc-floor-pair input[type=range] { width:100%; margin:5px 0; accent-color:#226250; }
+#mc-staging button[aria-pressed=true] { color:white; background:#21574a; border-color:#21574a; }
+#mc-staging button[data-staging=home] { color:#703c0b; background:#fff1ce; border-color:#b27d40; }
+#mc-staging button:focus-visible, #mc-staging input:focus-visible { outline:3px solid #17644e; outline-offset:3px; }
 #mc-controls kbd, #mc-round kbd, .dock-aimc-cluster kbd, .aimc-deck kbd {
   font:600 11px/1.5 "Segoe UI",system-ui,sans-serif;
   opacity:.86;

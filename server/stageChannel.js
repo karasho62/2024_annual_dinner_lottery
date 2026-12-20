@@ -13,7 +13,8 @@ function createStageChannel({ emit, changed, onLost, now = Date.now, leaseMs = 5
   let stats = {};
   let trackingCueAt = null;
   const CUES = ["activeGesture", "activeFaceCue"];
-  const TELEMETRY = [...CUES, ...CUES.map(key => key + "Label"), "previewMode", "autoGestureSwap", "micLocked"];
+  const TELEMETRY = [...CUES, ...CUES.map(key => key + "Label"), "previewMode", "autoGestureSwap", "micLocked",
+    "renderer", "movement", "tracking3d"];
   let revision = 0;
   let connected = false;
   let closed = false;
@@ -81,6 +82,12 @@ function createStageChannel({ emit, changed, onLost, now = Date.now, leaseMs = 5
     lastSeen = receivedAt;
     const next = {};
     const data = input.stats || {};
+    if (["3d", "2d"].includes(data.renderer)) next.renderer = data.renderer;
+    if (["ready", "blocked", "moving", "hidden", "fallback", "waiting"].includes(data.movement)) {
+      next.movement = data.movement;
+    }
+    if (["manual", "tracked", "lost", "inferred"].includes(data.tracking3d)) next.tracking3d = data.tracking3d;
+    if (Number.isFinite(data.stageX) && data.stageX >= 0 && data.stageX <= 1) next.stageX = Math.round(data.stageX * 1000) / 1000;
     for (const key of LEASE_FIELDS) next[key] = data[key] === true;
     for (const key of TEXT_FIELDS) next[key] = ["string", "number"].includes(typeof data[key]) ? String(data[key] || "").slice(0, 160) : "";
     for (const key of NUMBER_FIELDS) {

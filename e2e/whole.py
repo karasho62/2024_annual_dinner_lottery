@@ -91,18 +91,28 @@ ACTOR = """async () => {
   proto.render = function(p, opts) {
     const result=render.call(this,p,opts);
     if (this.contextLost || !this.parts.length || !Number.isFinite(this.fOpenAlpha)) return result;
+    // A 3D frame returns before the sprite alpha uniforms are touched. Read
+    // the rendered mouth bone and actual prop switches, not stale 2D flags.
+    const actor=this.volume?.active ? this.volume.scene.rig : null;
+    const lips=actor?.attachments.find(a=>a.o.name==='mouth_open');
+    const opening=actor ? !!lips?.o.visible && lips.o.scale.y/lips.s.y>=.29845 : this.fOpenAlpha>=.5;
+    const sealed=actor ? !lips?.o.visible && !!actor.nodes.get('mouth_closed')?.visible : this.fOpenAlpha===0;
+    const visible=id=>actor ? !!actor.nodes.get(id)?.visible :
+      this.parts.some(r=>r.meta.id===id && r.meta.visible && r.liveOpacity>.5);
     log.draws++;
     if (cue && !cue.ended) {
       cue.frames++;
       cue.positions.push([cue.ms, p.ParamAngleY, p.ParamArmL]);
       if (cue.motion==='void_shrug') {
-        const drop = this.parts.some(r=>r.meta.id==='prop_void_sweat' && r.meta.visible && r.liveOpacity>.5);
+        const drop = visible('prop_void_sweat');
         cue.face.push([cue.ms,p.ParamEyeStarry,drop]);
       }
-      if (this.fOpenAlpha>=.5) {
+      if (opening) {
         cue.open++;
-        if (this.fMouthPucker>.18 || this.fMouthFunnel>.30) cue.rounded++;
-        if (this.fMouthForm>.4 && this.fMouthFunnel<.15) cue.spread++;
+        if (actor) cue.volumeOpen=(cue.volumeOpen||0)+1;
+        const funnel=actor ? p.ParamMouthFunnel : this.fMouthFunnel;
+        if ((actor ? p.ParamMouthPucker : this.fMouthPucker)>.18 || funnel>.30) cue.rounded++;
+        if ((actor ? p.ParamMouthForm : this.fMouthForm)>.4 && funnel<.15) cue.spread++;
       }
       if (cue.ms >= 450) {
         cue.focusFrames++;
@@ -112,11 +122,11 @@ ACTOR = """async () => {
       cue.jawMax=Math.max(cue.jawMax,p.ParamMouthOpenY);
       cue.armMin=Math.min(cue.armMin,p.ParamArmL);
       cue.armMax=Math.max(cue.armMax,p.ParamArmL);
-      if (this.parts.some(r=>r.meta.id==='prop_matsuri_fan' && r.meta.visible && r.liveOpacity>.5)) {
+      if (visible('prop_matsuri_fan')) {
         cue.fan++;
         if (p.ParamAngleY>7 && p.ParamArmL>.30) cue.elevated++;
       }
-    } else if (cue?.ended==='ended' && this.fOpenAlpha===0 && p.ParamMouthOpenY<.03) {
+    } else if (cue?.ended==='ended' && sealed && p.ParamMouthOpenY<.03) {
       cue.closed=true;
     }
     return result;
