@@ -116,6 +116,56 @@ function editPoseSelection(previous, ids, rest = []) {
   return next;
 }
 
+// Changed slots include the displaced item. Replacing a two-hand bowl with
+// a single prop releases the other wrist too. A face decoration changes none.
+function changedHands(previous, next) {
+  const changed = [...previous.filter(id => !next.includes(id)), ...next.filter(id => !previous.includes(id))];
+  return changed.reduce((mask, id) => mask | handMask(id), 0);
+}
+
+function restingAfterEdit(previous, next, mask = 3) {
+  return [
+    ...previous.filter(id => !(handMask(id) & mask)),
+    ...next.filter(id => (handMask(id) & mask) && id !== "arm_R" && id !== "arm_R_chopsticks" &&
+      (ALL_ARM_L_PARTS.includes(id) || ALL_ARM_R_PARTS.includes(id)))
+  ];
+}
+
+// A pure hand button changes the specified wrist(s) only. Do this against
+// the live server selection so a stale client cannot silently drop an item.
+// The default-fill arm_R is absent from previous and can yield to either hand.
+function editHands(previous, operation, ids, micLocked) {
+  const invalid = { error: "無效手勢，請重新選擇" };
+  if (!Array.isArray(ids) || ids.length > 2) return invalid;
+  let requested = 0;
+  for (const id of ids) {
+    if (!ALL_POSE_PARTS.includes(id) || !handMask(id) || (handMask(id) & requested)) return invalid;
+    requested |= handMask(id);
+  }
+  const keep = previous.filter(id => !handMask(id));
+  if (operation === "release") {
+    if (ids.length !== 2 || !ids.includes("arm_R_idle") || !ids.includes("arm_L_idle")) return invalid;
+    return { ids: [...keep, "arm_L_idle", ...(micLocked ? [] : ["arm_R_idle"])], handMask: 3 };
+  }
+  if (operation === "default") return ids.length ? invalid : { ids: keep, handMask: 3 };
+  if (operation === "unmic") {
+    if (ids.length !== 1 || ids[0] !== "arm_R_idle") return invalid;
+    if (micLocked) return { error: "請先解除鎖麥，再按僅撤麥" };
+    if (previous.some(id => handMask(id) & 2 && id !== "arm_R" && id !== "arm_R_idle"))
+      return { error: "右手沒有持麥，請先放下現有物件或手勢" };
+    const next = previous.filter(id => !(handMask(id) & 2));
+    // Keep the left wave as a legacy default-fill only. An explicit arm_L
+    // in poseIntent would suppress a live left-hand gesture for three seconds.
+    return { ids: [...next, "arm_R_idle"], handMask: 2 };
+  }
+  if (operation !== "hands" || !requested) return invalid;
+  if (micLocked && (requested & 2) && !ids.includes("arm_R")) return { error: "鎖麥中，請先解除鎖定" };
+  const conflict = previous.find(id => (handMask(id) & requested) && !ids.includes(id) &&
+    (ALL_AVATAR_PROPS.includes(id) || id === "arm_R" || id === "arm_R_chopsticks"));
+  if (conflict) return { error: conflict === "arm_R" ? "右手已指定持麥，請先按僅撤麥" : "請先放下手持物，再選手勢" };
+  return { ids: [...previous.filter(id => !(handMask(id) & requested)), ...ids], handMask: requested };
+}
+
 function buildAvatarPartsPatch(activeIds = []) {
   const set = new Set(Array.isArray(activeIds) ? activeIds.filter(id => POSE_IDS.has(id)) : []);
   const patch = {};
@@ -720,6 +770,9 @@ module.exports = {
   buildAvatarPartsPatch,
   buildPoseSelection,
   editPoseSelection,
+  changedHands,
+  restingAfterEdit,
+  editHands,
   MOTION_PRESETS,
   mapLogicalExpressionToStudio,
   createAvatarBridge

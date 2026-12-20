@@ -22,7 +22,9 @@ const opening = {
 const wave = { expression:"amused", props:{prop_trophy:true}, replaceGesture:true,
   motionPreset:"greet_wave", keyframes:[{t:0},{t:1}], durationMs:1000 };
 
-async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {}) {
+async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {}, timed = false) {
+  const timers = new Map();
+  let timer = 0;
   const posts = [], reports = [], callbacks = {}, sources = [], presences = [];
   let now = 0, seq = 0, uuid = 0, raf, release, panicEvents = 0;
   const gate = new Promise(done => { release = done; });
@@ -43,6 +45,8 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {
       return {...node(), start() { sources.push(this); }, stop(){}};
     }
     async decodeAudioData() { return buffer; }
+    async suspend() { this.state="suspended"; }
+    async resume() { this.state="running"; }
   }
   const listen = (name,fn) => { callbacks[name] = fn; };
   const origin = "https://rig.invalid";
@@ -53,7 +57,13 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {
     sessionStorage:{removeItem(){}}, location:{origin:"https://stage.invalid", href:"https://stage.invalid/"},
     crypto:{randomUUID:()=>String(++uuid)}, URL, URLSearchParams, AbortController, AbortSignal, AudioContext,
     performance:{ now:()=>now, getEntriesByType:()=>[] },
-    setInterval(){}, setTimeout:fn=>{ fn(); return 0; }, clearTimeout(){},
+    setInterval(){},
+    setTimeout(fn, delay) {
+      if (!timed) { fn(); return 0; }
+      timers.set(++timer, { at:now+delay, fn });
+      return timer;
+    },
+    clearTimeout(id) { timers.delete(id); },
     requestAnimationFrame:cb=>{ raf=cb; }, cancelAnimationFrame:()=>{ raf=null; },
     async fetch(url, options) {
       if (url instanceof URL) {
@@ -85,8 +95,8 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {
   stage.sync({avatar:{enabled:true},director:role});
   stage.embed(origin+"/");
   let instance = "rig";
-  const rig = (type, status) => callbacks.message({ source:iframe.contentWindow, origin, data:{
-    type, status, protocol:2, role:"stage_primary", characterId:"onigiri_mc",
+  const rig = (type, status, fields = {}) => callbacks.message({ source:iframe.contentWindow, origin, data:{
+    ...fields, type, status, protocol:2, role:"stage_primary", characterId:"onigiri_mc",
     externalAudio:true, stageInstance:instance
   }});
   const restore = () => rig("AVATAR_STAGE_READY");
@@ -102,7 +112,14 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {
       stage.embed(online ? origin+"/" : "");
       if (online) { instance += "-new"; restore(); }
     },
-    panicEvents:()=>panicEvents, send, restore,
+    panicEvents:()=>panicEvents, send, restore, disconnect:()=>callbacks.error(),
+    async advance(ms) {
+      now += ms;
+      for (const [id, job] of [...timers]) {
+        if (job.at <= now && timers.delete(id)) job.fn();
+      }
+      await settle();
+    },
     rig,
     lose:()=>rig("AVATAR_STAGE_NOT_READY","context-lost"),
     step(ms) { now+=ms; raf?.(); },
@@ -113,6 +130,254 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {
     configs:()=>posts.filter(m=>m.type==="AVATAR_STAGE_CONFIG")
   };
 }
+
+const painted = { activeAppearance:"painted", appearanceStatus:"ready", paintedNameLead:true };
+const firstName = { nameReading:true, phrase:null, motionPreset:"name_read", props:outfit };
+const awardView = page => ({avatar:{enabled:true},director:role,stageMode:"award",award:{page}});
+const leads = h => h.configs().filter(m => m.prepareName !== undefined);
+async function timedProjection(ready = painted) {
+  const h = await projection(undefined,undefined,{},true);
+  h.rig("AVATAR_STAGE_READY",undefined,ready);
+  return h;
+}
+
+test("only the authenticated live painted actor can request a name lead", async () => {
+  for (const options of [
+    {}, {...painted,paintedNameLead:"true"}, {...painted,paintedNameLead:false},
+    {...painted,activeAppearance:"classic"}, {...painted,activeAppearance:"3d"},
+    {...painted,appearanceStatus:"loading"}, {...painted,fallback:true}, {...painted,renderer:"3d"}
+  ]) {
+    const h = await timedProjection(options);
+    h.play(firstName);
+    assert.equal(h.configs().at(-1).holdForName,true);
+    await h.release();
+    assert.equal(h.sources.length,1);
+    assert.equal(leads(h).length,0);
+  }
+  for (const exit of ["legacy","stale","false","other","silent","noRig","paused","loading"]) {
+    const h = await timedProjection(exit==="legacy" ? {} : painted);
+    const fields = {...firstName};
+    if (exit==="legacy") h.rig("AVATAR_STAGE_STATUS","name-lead",{paintedNameLead:true});
+    if (exit==="stale") {
+      h.health(false);
+      h.health(true);
+      h.rig("AVATAR_STAGE_STATUS","name-lead",painted);
+    }
+    if (exit==="false") h.rig("AVATAR_STAGE_STATUS","name-lead",{paintedNameLead:false});
+    if (exit==="other") fields.nameReading=false;
+    if (exit==="silent") fields.silent=true;
+    if (exit==="noRig") fields.noRig=true;
+    if (exit==="paused") h.stage.post({type:"AVATAR_RENDER_PAUSE",paused:true});
+    if (exit==="loading") h.rig("AVATAR_STAGE_BOUNDS",undefined,{...painted,appearanceStatus:"loading"});
+    h.play(fields);
+    await h.release();
+    assert.equal(leads(h).length,0,exit);
+    assert.equal(h.reports[0]?.event,"started",exit);
+  }
+});
+
+test("withdraw for 370 ms once, then atomically hold through decoding and the nod between names", async () => {
+  for (const report of ["ready","bounds","status","renderer"]) {
+    const h = await timedProjection(report==="ready" ? painted : {...painted,paintedNameLead:false});
+    if (report==="bounds") h.rig("AVATAR_STAGE_BOUNDS",undefined,painted);
+    if (report==="status") h.rig("AVATAR_STAGE_STATUS","name-lead",{paintedNameLead:true});
+    if (report==="renderer") h.rig("AVATAR_STAGE_STATUS","renderer-changed",painted);
+    h.play(firstName);
+    const preparation=h.configs().at(-1);
+    assert.equal(preparation.prepareName,true,report);
+    assert.deepEqual(Object.keys(preparation).sort(),["prepareName","seq","stageInstance","type"]);
+    h.rig("AVATAR_STAGE_STATUS","name-lead",{paintedNameLead:false});
+    await h.advance(369);
+    assert.equal(leads(h).length,1);
+    assert.equal(h.reports.length,0);
+    await h.advance(1);
+    assert.equal(h.configs().at(-1).prepareName,false);
+    assert.equal(h.configs().at(-1).holdForName,true);
+    assert.equal(h.sources.length,0);
+    await h.release();
+    assert.equal(h.sources.length,1);
+    assert.deepEqual(h.reports.map(m=>m.event),["started"]);
+    await h.sources[0].onended();
+    h.config({motionPreset:"name_nod",durationMs:430});
+    h.rig("AVATAR_STAGE_BOUNDS",undefined,painted);
+    await h.advance(420);
+    h.play({...firstName,cueId:"next"});
+    await settle();
+    assert.equal(leads(h).length,2);
+    assert.deepEqual(h.starts().map(m=>m.cueId),["call","next"]);
+  }
+});
+
+test("a painted inter-name nod bridges delivery jitter only until the next play", async () => {
+  for (const [lead, gap, wanted] of [[true,433.3,false], [true,1499,false], [true,1500,true], [false,433.3,true]]) {
+    const h=await timedProjection();
+    h.play(firstName);
+    await h.release();
+    await h.advance(370);
+    await h.sources[0].onended();
+    h.config({motionPreset:"name_nod",durationMs:430,...(lead && {nameContinues:true})});
+    assert.equal(h.configs().at(-1).nameContinues,lead?true:undefined);
+    h.rig("AVATAR_STAGE_BOUNDS",undefined,painted);
+    await h.advance(gap);
+    h.play({...firstName,cueId:"second"});
+    await settle();
+    assert.equal(leads(h).length,wanted?3:2);
+    assert.equal(h.starts().length,wanted?1:2);
+  }
+});
+
+test("a missing end acknowledgement, legacy renderer or refreshed rig cannot rearm a name", async () => {
+  for (const reason of ["legacy","no-end","rejoin"]) {
+    const h=await timedProjection(reason==="legacy"?{}:painted);
+    if (reason!=="no-end") {
+      h.play(firstName);
+      await h.release();
+      await h.advance(370);
+      await h.sources[0].onended();
+    }
+    h.config({motionPreset:"name_nod",durationMs:430,nameContinues:true});
+    assert.equal(h.configs().at(-1).nameContinues,reason==="rejoin"?true:undefined);
+    const count=h.configs().length;
+    h.restore();
+    assert.ok(h.configs().slice(count).every(c=>c.nameContinues===undefined && !c.holdForName));
+  }
+});
+
+test("a painted withdrawal and the existing award-page wait share the original deadline", async () => {
+  for (const pageAt of [0,135,370,613,2499,2500]) {
+    const h=await timedProjection();
+    await h.release();
+    h.stage.sync(awardView(pageAt===0 ? 2 : 1));
+    h.play({...firstName,page:2});
+    if (pageAt>370) {
+      await h.advance(370);
+      assert.equal(h.configs().at(-1).holdForName,true);
+      assert.equal(h.sources.length,0);
+    }
+    await h.advance(pageAt>370 ? pageAt-370 : pageAt);
+    h.stage.sync(awardView(2));
+    await settle();
+    if (pageAt<370) {
+      assert.equal(h.sources.length,0);
+      await h.advance(370-pageAt);
+    }
+    if (pageAt===2500) {
+      assert.equal(h.configs().at(-1).holdForName,false);
+      assert.equal(h.sources.length,0);
+      assert.deepEqual(h.reports.map(m=>m.event),["failed"]);
+    } else {
+      assert.equal(h.sources.length,1,String(pageAt));
+      assert.deepEqual(h.reports.map(m=>m.event),["started"]);
+    }
+  }
+});
+
+test("stop, emergency, lease loss, hidden mode or replacement cancel without waiting for the clock", async () => {
+  for (const [exit,cancel] of Object.entries({
+    stop:h=>h.send("stop",{}), panic:h=>h.send("stop",{panic:true,showSeq:1}), local:h=>h.stage.panic(),
+    lease:h=>h.send("revoke",{}), disconnect:h=>h.disconnect(), destroy:h=>h.stage.destroy(),
+    video:h=>h.stage.sync({...awardView(1),video:{active:true}}),
+    hide:h=>h.stage.sync({avatar:{enabled:true,slotOverride:"hidden"},director:role}),
+    human:h=>h.stage.sync({avatar:{enabled:true},director:{mode:"human"}}),
+    noRig:h=>h.config({noRig:true}), replace:h=>h.play({cueId:"other"})
+  })) {
+    const h=await timedProjection();
+    await h.release();
+    h.play(firstName);
+    await h.advance(14);
+    cancel(h);
+    assert.deepEqual(leads(h).map(m=>m.prepareName),[true,false],exit);
+    await h.advance(2600);
+    assert.deepEqual(h.starts().map(m=>m.cueId),exit==="replace" ? ["other"] : [],exit);
+    assert.ok(!h.reports.some(r=>r.cueId==="call" && ["started","ended"].includes(r.event)),exit);
+  }
+});
+
+test("renderer fallback proceeds immediately, audio errors release the hold and a stale timer cannot replay", async () => {
+  for (const exit of ["lost","switch","health","pause","failed"]) {
+    const h=await timedProjection();
+    await h.release();
+    h.play({...firstName,...(exit==="failed" && {audioUrl:"https://wrong.invalid/name.wav"})});
+    await h.advance(29);
+    if (exit==="lost") h.lose();
+    if (exit==="health") h.health(false);
+    if (exit==="switch") h.rig("AVATAR_STAGE_STATUS","renderer-changed",
+      {activeAppearance:"classic",appearanceStatus:"fallback",paintedNameLead:false});
+    if (exit==="pause") h.stage.post({type:"AVATAR_RENDER_PAUSE",paused:true});
+    if (exit==="failed") await h.advance(341);
+    await settle();
+    assert.equal(leads(h).at(-1).prepareName,false,exit);
+    if (exit==="failed") {
+      assert.equal(h.configs().at(-1).holdForName,false);
+      assert.deepEqual(h.reports.map(m=>m.event),["failed"]);
+    } else {
+      assert.equal(h.sources.length,1,exit);
+      if (exit==="lost") h.restore();
+      if (exit==="health") h.health(true);
+      await h.advance(600);
+      assert.equal(h.sources.length,1,exit);
+    }
+  }
+});
+
+test("late messages, old callbacks and the handoff microtask cannot start a cancelled name", async () => {
+  for (const phase of ["preparation","handoff","decoding","late","expired"]) {
+    const h=await timedProjection();
+    h.play(firstName);
+    if (phase==="preparation") {
+      await h.advance(68);
+      h.send("stop",{});
+      h.rig("AVATAR_STAGE_BOUNDS",undefined,painted);
+      h.play({...firstName,cueId:"new"});
+      await h.advance(302);
+      assert.equal(leads(h).at(-1).prepareName,true);
+      await h.advance(68);
+    } else if (phase==="handoff") {
+      const tick=h.advance(370);
+      h.send("stop",{panic:true,showSeq:5});
+      await tick;
+    } else if (phase==="decoding") {
+      await h.advance(370);
+      h.send("stop",{});
+    } else if (phase==="late") {
+      await h.advance(300);
+      h.health(false);
+      h.health(true);
+      h.send("stop",{});
+      h.rig("AVATAR_STAGE_STATUS","name-lead",painted);
+      h.play({...firstName,cueId:"new"});
+      assert.equal(h.configs().at(-1).holdForName,true);
+    } else await h.advance(5300);
+    await h.release();
+    await h.advance(600);
+    assert.deepEqual(h.starts().map(m=>m.cueId),["preparation","late"].includes(phase)?["new"]:[],phase);
+    assert.equal(leads(h).at(-1).prepareName,false,phase);
+  }
+});
+
+test("a wrist edit mask reaches the active frame once but is never replayed as a durable choice", async () => {
+  const ids=["arm_L_thumbsup","arm_R_idle"];
+  const props={arm_L_thumbsup:true,arm_R_idle:true};
+  for (const handMask of [0,1,2,3]) {
+    const h=await projection();
+    h.config({replaceGesture:true, wardrobeOnly:true, props,
+      poseIntent:{source:"operator",ids,handMask}});
+    assert.equal(h.configs().at(-1).poseIntent.handMask,handMask);
+    h.lose();
+    h.restore();
+    const restored=h.configs().at(-1);
+    assert.equal("handMask" in restored.poseIntent,false);
+    assert.deepEqual([...restored.poseIntent.ids],ids);
+    h.health(false);
+    h.health(true);
+    assert.equal("handMask" in h.configs().at(-1).poseIntent,false);
+  }
+  const grant=await projection(undefined,undefined,{leaseId:23,operatorPose:{
+    props, poseIntent:{source:"operator",ids,handMask:2},
+    playbackRevision:"session",seq:0,instanceId:"server",leaseId:23
+  }});
+  assert.equal("handMask" in grant.configs().at(-1).poseIntent,false);
+});
 
 test("only a fresh lease can return the operator wardrobe, never an old cue or camera request", async () => {
   const operatorPose = { props: wave.props, poseIntent: { source:"operator", ids:["prop_trophy"] },
@@ -201,6 +466,85 @@ test("a cue and appearance edits preserve explicit hands across restoration with
   h.lose();
   h.restore();
   assert.equal(h.configs().at(-1).poseIntent, undefined);
+});
+
+test("a pending name holds the hands through decode and restoration, without a false audio start", async () => {
+  const h = await projection();
+  h.play({ nameReading: true, phrase: null, props: outfit });
+  assert.equal(h.configs().at(-1).holdForName, true);
+  assert.equal(h.starts().length, 0);
+  assert.equal(h.reports.length, 0);
+  h.lose();
+  const latest = { source: "operator", ids: ["prop_golden_onigiri"] };
+  h.config({ wardrobeOnly: true, poseIntent: latest, props: { prop_golden_onigiri: true } });
+  h.restore();
+  assert.equal(h.configs().at(-1).holdForName, true);
+  assert.deepEqual(h.configs().at(-1).poseIntent, latest);
+  assert.equal(h.starts().length, 0);
+  await h.release();
+  assert.equal(h.starts().length, 1);
+  assert.equal(h.starts()[0].nameReading, true);
+  assert.equal(h.starts()[0].rejoin, undefined);
+});
+
+test("interrupting a loading name releases protection without reviving the old cue", async () => {
+  const h = await projection();
+  h.play({ nameReading: true, phrase: null, props: outfit });
+  h.play({ cueId: "other" });
+  assert.equal(h.configs().at(-1).holdForName, false);
+  await h.release();
+  assert.deepEqual(h.starts().map(m=>m.cueId),["other"]);
+  assert.deepEqual(h.reports.map(m=>m.event),["started"]);
+});
+
+test("an interrupted visual sample keeps the active name quiet until the next real sample or terminal event", async () => {
+  for (const exit of ["resume","end","replace","cancel","ordinary"]) {
+    const h=await projection();
+    h.play({nameReading:exit!=="ordinary",phrase:null,props:outfit});
+    await h.release();
+    h.step(200);
+    const {seq,cueId}=h.starts()[0];
+    const stall=(fields={})=>h.rig("AVATAR_STAGE_STATUS","error",
+      {detail:"audio-frame-timeout",seq,cueId,...fields});
+    const mark=h.configs().length;
+    stall({seq:seq-1});
+    stall({cueId:"old"});
+    stall({detail:"unrelated"});
+    assert.equal(h.configs().length,mark);
+    stall();
+    stall();
+    if (exit==="ordinary") {
+      assert.equal(h.configs().length,mark);
+    } else {
+      assert.equal(h.configs().length,mark+1);
+      assert.equal(h.configs().at(-1).holdForName,true);
+      assert.ok(!h.configs().at(-1).startCamera&&!h.configs().at(-1).props);
+    }
+    if (exit==="end") {
+      h.sources[0].onended();
+      await settle();
+      assert.equal(h.configs().at(-1).holdForName,false);
+      assert.deepEqual(h.reports.map(m=>m.event),["started","ended"]);
+    } else if (exit==="cancel") {
+      h.send("stop",{});
+      h.step(10);
+      assert.ok(h.posts.some(m=>m.type==="AVATAR_STAGE_STOP"));
+      assert.equal(h.starts().length,1);
+    } else if (exit==="replace") {
+      h.play({cueId:"new",nameReading:true,phrase:null});
+      assert.equal(h.configs().at(-1).holdForName,true);
+      await settle();
+      assert.deepEqual(h.starts().map(m=>m.cueId),["call","new"]);
+    } else {
+      h.step(1600);
+      assert.equal(h.starts().at(-1).rejoin,true);
+      assert.equal(h.starts().at(-1).nameReading,exit!=="ordinary");
+      stall();
+      assert.equal(h.configs().length,mark+Number(exit!=="ordinary"));
+      assert.deepEqual(h.reports.map(m=>m.event),["started"]);
+      assert.equal(h.sources.length,1);
+    }
+  }
 });
 
 test("name recovery keeps the same operator snapshot and uses the newest explicit clear", async () => {

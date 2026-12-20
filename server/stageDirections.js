@@ -5,8 +5,9 @@ const CUES = Object.freeze({
   jump: 1500, curtain: 3800, salute: 2833, bounce: 2750, host: 2333, wave: 2333, heart: 2792
 });
 
-function home(version = 0, renderer = "auto") {
-  return { version, renderer, mode: "smart", x: null, yaw: null, follow: false };
+function home(version = 0, renderer = "auto", appearance) {
+  return { version, renderer, mode: "smart", x: null, yaw: null, follow: false,
+    ...(renderer === "2d" && appearance === "painted" && { appearance }) };
 }
 const inRange = (n, lo, hi) => Number.isFinite(n) && n >= lo && n <= hi;
 
@@ -16,7 +17,10 @@ function direct(previous, command) {
   const { kind, value } = command;
   switch (kind) {
     case "home":
-      return { staging: { ...home(version, previous.renderer), yaw: 0 }, reset: true };
+      return { staging: { ...home(version, previous.renderer, previous.appearance), yaw: 0 }, reset: true };
+    case "appearance":
+      if (value !== "painted") return;
+      return { staging: home(version, "2d", value), reset: true, retry: true };
     case "renderer":
       if (value !== "2d" && value !== "3d") return;
       return { staging: home(version, value), reset: true, retry: value === "3d" };

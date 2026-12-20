@@ -1048,7 +1048,10 @@ function bindEvents() {
       } else if (actionEl.dataset.clearProps === "true") {
         payload.props = [];
       }
-      if (actionEl.dataset.poseEdit === "toggle") payload.poseEdit = "toggle";
+      if (actionEl.dataset.poseEdit) {
+        payload.poseEdit = actionEl.dataset.poseEdit;
+        if (payload.poseEdit === "default") payload.props = [];
+      }
       handleAvatarControl(payload);
     } else if (action === "avatar-speak-preset") {
       const presetId = actionEl.dataset.presetId;
@@ -3063,6 +3066,34 @@ function renderAimcSection() {
       })
       .join("");
 
+  // A hand-only instruction never supplies a face, motion or visual effect.
+  const hands = (edit, ids, text) => `<button type="button" class="btn btn-secondary btn-sm"
+    data-action="avatar-cmd" data-cmd="set-expression" data-pose-edit="${edit}" data-hand-only
+    data-props="${ids}" disabled>${text}</button>`;
+  const singles = side => [
+    ["", side === "L" ? "揮手" : "指定持麥"], ["_idle", "放鬆"], ["_cheer", "加油"], ["_thumbsup", "讚"],
+    ...(side === "L" ? [["_finger_heart", "手指比心"], ["_mini_heart", "小愛心"]] :
+      [["_wave", "揮手"], ["_chopsticks", "筷子"]])
+  ].map(([suffix, text]) => hands("hands", "arm_" + side + suffix, (side === "L" ? "左" : "右") + text)).join("");
+  const handKeys = `
+    <span class="deck-group-label">純手勢 · 保留表情及配飾</span>
+    <div class="row-action-group">
+      ${hands("default", "", "預設主持")}
+      ${hands("unmic", "arm_R_idle", "僅撤麥")}
+      ${hands("release", "arm_L_idle,arm_R_idle", "放下雙手與持物")}
+    </div>
+    <div class="row-action-group">
+      ${hands("hands", "arm_both_heart", "捧紅心")}
+      ${hands("hands", "arm_both_heart_hollow", "純空心")}
+      ${hands("hands", "arm_both_heart_glow", "發光心")}
+      ${hands("hands", "arm_both_onigiri", "三角飯糰")}
+    </div>
+    <details><summary>左右手分開選擇</summary>
+      <div class="row-action-group">${singles("L")}</div>
+      <div class="row-action-group">${singles("R")}</div>
+    </details>
+    <small id="mc-hand-status" role="status"></small>`;
+
   const poseButtons = renderHotkeyList([
     { ...REACTIONS.listening, motion: "listening" },
     { label: "期待揭曉", expr: "starry", motion: "anticipation" },
@@ -3079,7 +3110,7 @@ function renderAimcSection() {
     { label: "🫶 空心大比心", expr: "heart_eyes", props: "arm_both_heart_hollow,prop_floating_hearts_notes" },
     { label: "💖 閃耀大比心", expr: "heart_eyes", props: "arm_both_heart_glow,prop_floating_hearts_notes" },
     { label: "🍙 華御結三角", expr: "starry", props: "arm_both_onigiri" },
-    { label: "🎩 脫帽鞠躬", expr: "happy", props: "arm_R,arm_L,headdress_top_hat", motion: "hat_tip_bow" },
+    { label: "🎩 脫帽鞠躬", expr: "happy", motion: "hat_tip_bow" },
     { label: "💃 Q彈律動舞", expr: "happy", props: "arm_R_cheer,arm_L_cheer", motion: "dance_groove" }
   ]);
 
@@ -3110,10 +3141,13 @@ function renderAimcSection() {
     { label: "🔴🟡 雙棒打Call", expr: "starry", props: "prop_glowstick_R,prop_glowstick_L,prop_headband_ganbatte", motion: "dance_groove" },
     { label: "🎌 必勝頭帶", expr: "happy", prop: "prop_headband_ganbatte" },
     { label: "🥢 拿筷子吃飯", expr: "feast_happy", prop: "prop_feast_bowl_plain", motion: "feast_chew" },
+    { label: "🍚 開飯飯碗", expr: "feast_happy", prop: "prop_feast_rice_chopsticks" },
     { label: "🍵 熱茶", expr: "happy", prop: "prop_full_tea_cup" },
     { label: "🍙 華御結御結", expr: "feast_happy", prop: "prop_hana_onigiri_snack" },
     { label: "🎉 派對拉炮", expr: "happy", prop: "prop_party_popper" },
     { label: "🕶️ 派對墨鏡", expr: "smug", prop: "prop_party_shades" },
+    { label: "💧 藍汗滴", expr: "surprised", prop: "prop_void_sweat" },
+    { label: "💕 飄心音符", expr: "happy", prop: "prop_floating_hearts_notes" },
     { label: "🧹 清空道具", expr: "default", clearProps: true }
   ], true);
 
@@ -3194,6 +3228,7 @@ function renderAimcSection() {
         <div class="deck-group">
           <span class="deck-group-label">姿勢、招牌手勢與活體律動（含脫帽／跳舞）</span>
           <div class="row-action-group">${poseButtons}</div>
+          ${handKeys}
         </div>
         <div class="deck-group">
           <span class="deck-group-label">戲劇化 3D 表情組</span>
@@ -4141,8 +4176,14 @@ async function handleVideoControl(payload, { silent = false } = {}) {
 }
 
 async function handleAvatarControl(payload) {
-  if (payload.action === "set-expression" && !Object.hasOwn(payload, "expectedPlaybackRevision")) {
-    payload = { ...payload, expectedPlaybackRevision: ui.state?.director?.playbackRevision ?? null };
+  if (payload.action === "set-expression") {
+    // A delayed clear (props: []) must be as stale-safe as a single toggle.
+    // Face-only updates are independent of wrist edits.
+    const director = ui.state?.director;
+    payload = { expectedPlaybackRevision: director?.playbackRevision ?? null,
+      ...(Array.isArray(payload.props) && Number.isSafeInteger(director?.poseRevision) &&
+        { expectedPoseRevision: director.poseRevision }),
+      ...payload };
   }
   const { httpOk, data, networkError } = await apiRequest("/api/admin/avatar/control", {
     method: "POST",

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark"><title>饭团的试演室 · F26H</title>
+<style>/*LAYOUT*/</style>
+</head>
+<body>
+<header><div class="mark"><svg viewBox="0 0 50 50" width="41" height="41" aria-hidden="true"><path d="M19 12Q24 7 30 12Q44 24 44 33Q44 41 25 41Q6 41 6 34Q6 25 19 12" fill="#fff5df"/><path fill="#101926" d="M14 28a2.1 2.4 0 1 0 4 0a2.1 2.4 0 1 0-4 0m18 0a2.1 2.4 0 1 0 4 0a2.1 2.4 0 1 0-4 0M18 41v-7h14v7z"/><path d="m21 8 17 6-2 5-17-6zm4-6 15 5-2 6-15-5" fill="#e3b778"/></svg>
+<div><strong>饭团的试演室</strong><small>ONIGIRI MC　/　F26H</small></div></div>
+<div class="tools"><span id="status" role="status">校验图集</span><a href="review-h.html">回验收册 ↗</a></div></header>
+<main>
+<section class="preview" aria-label="实时试演">
+<div id="stage">
+<canvas id="view" width="1000" height="1080" role="img" aria-label="可拖动手腕及双手中心的饭团司仪"></canvas>
+<div class="overlay"><div class="pill" id="mode">离线载入中</div>
+<div class="view-bar"><button id="bg" aria-pressed="false" title="切换明暗背景">浅底</button><button id="zoom" aria-pressed="false" title="依次切换全身、半身、脸部">近景</button><button id="wire" aria-pressed="false">网格</button></div></div>
+<div id="target" hidden></div><div id="message" role="status"></div>
+<div id="cover"><div class="loading"><span></span><span></span><span></span></div><strong>准备灯光和礼服</strong><p id="explain">正在本机展开两张精绘图集…</p><a hidden href="review-h.html#sample" id="back">查看录好的样片</a></div>
+</div>
+<div class="under"><button class="gold" id="reel">▶　演一遍十秒</button><div class="reel-info"><div id="subtitle">按住一只手套，沿屏幕拖动试试</div><progress max="10" value="0" id="time"></progress></div>
+<button id="reset">复位</button></div>
+</section>
+<aside>
+<div class="choices" id="controls">
+<div class="toprow"><h1>给饭团一个动作</h1><span class="dot" id="stats">WEBGL 2</span></div>
+<div class="actions"><button id="hat">脱帽敬礼</button><button id="beat">Q 弹律动</button><button id="name" title="先选道具，再让饭团读名。合成语音会播放「欢迎，幸运嘉宾」" aria-pressed="false">模拟读名</button></div>
+<nav id="tabs"><button data-for="arms" aria-pressed="true">手势</button><button data-for="face">表情</button><button data-for="props">道具</button><button data-for="move">跟随</button></nav>
+<div data-page="arms"><h2>双手</h2><div class="group" id="both"></div><h2>左手 <em>画面右侧</em></h2><div class="group three" id="left"></div>
+<h2>右手 <em>画面左侧</em></h2><div class="group three" id="right"></div><div class="quick"><button id="rest">放下双手</button><button id="remove">仅撤麦</button><button id="host">主持姿势</button></div></div>
+<div data-page="props" hidden><div class="toprow"><h2>持物和装饰</h2><button class="text" id="party">一键全开</button></div><div class="group" id="items"></div><p>新道具会替换同一只手上的旧物。空手才能接应援棒，头带会取代礼帽。</p></div>
+<div data-page="face" hidden><h2>表情预设 <em>保留手部选择</em></h2><div class="group three" id="moods"></div><h2>口型</h2><label>张嘴 <input type="range" id="open" min="0" max="1" value=".86" step=".01"></label><label>嘴角 <input type="range" id="smile" min="-1" max="1" value=".25" step=".01"></label><div class="actions"><button id="blink">眨眼</button><button id="wink">眨左眼</button></div></div>
+<div data-page="move" hidden><h2>拖动手腕或双手中心</h2><p>单手看肩、肘与腕口，双手合拢后拖动看指尖。真人伸得更远时，手腕会停在角色能到达的位置。松手后回位。</p>
+<label>转向<input id="turn" type="range" min="-22" max="22" step="1" value="0"></label>
+<label>侧倾<input id="tilt" type="range" min="-14" max="14" step="1" value="0"></label>
+<div class="actions"><button id="breath" aria-pressed="true">呼吸与眨眼</button><button id="square">回正</button></div>
+<h2>模拟自动识别</h2><div class="group" id="observed"><button data-watch="arm_both_heart_hollow">空心爱心</button><button data-watch="arm_both_onigiri">饭团</button><button data-watch="arm_L">挥手</button><button data-watch="">结束模拟</button></div><label class="lock"><input id="lock" type="checkbox">锁定麦克风，观察自动手势让位</label>
+<p>优先保留导播持物。这里直接发送识别结果，不会申请摄像头或麦克风。</p></div>
+</div>
+<section id="monitor"><div class="toprow"><span>当前手位</span><b id="hands">—</b></div><small id="intent"></small></section>
+</aside>
+</main>
+<footer><span>本机实时绘制 · 共用 Studio 手臂、表情、材质和手位逻辑</span><span>十秒演出为预置参数与合成语音。完整导播、读名与投影见验收册。</span></footer>
+<script>/*APP*/</script>
+</body></html>

@@ -185,6 +185,52 @@ class CompareInputsTests(unittest.TestCase):
         (trial / "public/characters/onigiri_mc/armature.png").unlink()
         self.assertEqual(self.run_tool(self.b, 2)["invalid"], "rig")
 
+    def test_local_appearance_is_separately_fingerprinted_and_cannot_follow_paths(self):
+        def install(root):
+            folder = root.parent / "studio/public/characters/onigiri_mc/painted"
+            put(folder / "plate-0.png", b"test plate")
+            put(folder / "manifest.json", {"schema": 1, "version": "2.6.0", "revision": "a"*64,
+                "sprites": {"eyeL": {}}, "atlases": [{"name": "plate-0.png", "width": 8, "height": 8,
+                "sha256": sha(b"test plate")}]})
+            return folder
+        install(self.a)
+        folder = install(self.b)
+        ref = json.loads(self.reference_copy())
+        self.assertEqual(ref["groups"]["painted"]["count"], 2)
+        self.assertTrue(self.run_tool(self.b, 0)["ok"])
+        plate, manifest = folder / "plate-0.png", folder / "manifest.json"
+        put(plate, b"changed plate")
+        self.assertEqual(self.run_tool(self.b, 2)["invalid"], "painted")
+        book = json.loads(manifest.read_bytes())
+        book["atlases"][0]["sha256"] = sha(b"changed plate")
+        put(manifest, book)
+        self.assertEqual(self.run_tool(self.b, 1)["changed"], ["painted"])
+        put(folder.parent / "PRIVATE.png", b"changed plate")
+        book["atlases"][0]["name"] = "../PRIVATE.png"
+        put(manifest, book)
+        self.assertEqual(self.run_tool(self.b, 2)["invalid"], "painted")
+        folder.rename(folder.with_name("absent"))
+        self.assertEqual(self.run_tool(self.b, 1)["changed"], ["painted"])
+
+    def test_new_compositor_and_r27_assets_are_not_ignored(self):
+        for root in [self.a, self.b]:
+            base = root.parent / "studio/public/characters/onigiri_mc"
+            put(base / "onigiri-v25.glb", b"embedded")
+            put(base / "motion-v25.json", {"version": 1})
+        self.reference_copy()
+        studio = self.b.parent / "studio"
+        for module in ("objects.ts", "salute.ts"):
+            source = studio / "src/engine/painted" / module
+            original = source.read_bytes()
+            put(source, b"changed prop or action")
+            self.assertEqual(self.run_tool(self.b, 1)["changed"], ["studio"])
+            put(source, original)
+        put(studio / "src/engine/painted/painter.ts", b"changed drawing")
+        put(studio / "public/characters/onigiri_mc/motion-v25.json", {"version": 2})
+        self.assertEqual(set(self.run_tool(self.b, 1)["changed"]), {"studio", "rig"})
+        (studio / "src/engine/painted/painter.ts").unlink()
+        self.assertEqual(self.run_tool(self.b, 2)["invalid"], "studio")
+
     def test_default_voice_page_matches_programme_and_explicit_v2_selects_only_v2(self):
         self.reference_copy()
         v2 = "artifacts/onigiri-voice-v2.html"

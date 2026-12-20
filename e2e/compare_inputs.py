@@ -25,7 +25,10 @@ CORE = """
 server/package.json server/package-lock.json server/server.js server/audioFormat.js server/audioPacks.js
 server/avatarBridge.js server/csvData.js server/edgeScripts.js server/help.js server/lotteryRounds.js
 server/lotteryState.js server/lotteryStore.js server/mcDirector.js server/mcPreferences.js server/mediaStore.js
-server/recordedClipsStore.js
+server/recordedClipsStore.js server/stageDirections.js server/scripts/startShow.cjs
+product/src/lottery/stagePlacement.js product/src/lottery/stageFloor.cjs product/src/lottery/projection.js
+product/src/lottery/index.js product/src/lottery/index.css product/src/admin/director.js
+product/src/admin/directorStage.js product/src/admin/index.js
 server/showController.js server/speechPlan.js server/stageChannel.js server/ttsService.js server/voiceProduction.js
 server/testing/buildFixturePack.js server/testing/demoSpeech.js server/testing/demoBackup.js server/testing/demoWhole.js
 server/scripts/listening.cjs server/scripts/listeningPage.cjs server/scripts/listeningScores.cjs
@@ -61,7 +64,18 @@ ARMATURE_MODULES = """
 src/characters/armature.ts src/engine/armKinematics.ts src/engine/armPass.ts src/engine/armShaders.ts
 src/engine/armTracking.ts src/engine/poseIntent.ts
 """.split()
-STUDIO = LEGACY_STUDIO + ARMATURE_MODULES
+VOLUME_MODULES = """
+src/engine/body3D.ts src/engine/volumeAsset.ts src/engine/volumeBounds.ts src/engine/volumeFeet.ts
+src/engine/volumeMotion.ts src/engine/volumeRig.ts src/engine/volumeScene.ts src/engine/volumeSession.ts
+""".split()
+PAINTED_MODULES = """
+src/App.tsx src/engine/appearanceSelection.ts src/components/VolumeControls.tsx src/components/studioPanelModel.ts
+src/components/TrackingDock.tsx src/components/MobileStudioChrome.tsx src/components/CommandPalette.tsx
+src/engine/painted/book.ts src/engine/painted/session.ts src/engine/painted/types.ts src/engine/painted/scene.ts
+src/engine/painted/face.ts src/engine/painted/motion.ts src/engine/painted/painter.ts
+src/engine/painted/objects.ts src/engine/painted/salute.ts
+""".split()
+STUDIO = LEGACY_STUDIO + ARMATURE_MODULES + VOLUME_MODULES + PAINTED_MODULES
 DIST = """index.html admin.html lottery.js admin.js
 img/onigiri-shopfront.webp img/onigiri-rain.svg img/onigiri-shelf-empty.svg img/onigiri-plain.svg img/onigiri-winner.svg
 """.split() + [f"worker/{actor}-{motion}-{n:02d}.webp" for actor in ("male", "female")
@@ -150,7 +164,35 @@ def rig(studio):
         require(isinstance(model.get("armature"), dict))
         # The renderer reads only this sibling. Never resolve a URL from the descriptor.
         names.add("characters/onigiri_mc/armature.png")
+    volume = ["characters/onigiri_mc/onigiri-v25.glb", "characters/onigiri_mc/motion-v25.json"]
+    if any((base / rel).exists() or (base / rel).is_symlink() for rel in volume):
+        names.update(volume)
     return files(base, [name, *sorted(names)])
+
+
+def painted(studio):
+    """Only fixed local plates with matching hashes. Never follow a manifest URL."""
+    folder = local(studio / "public/characters/onigiri_mc/painted")
+    path = folder / "manifest.json"
+    baseline = digest(path, cap=192*1024)
+    book = read(path, 192*1024)
+    require(type(book["schema"]) is int and book["schema"] == 1 and book["version"] == "2.6.0")
+    require(HEX.fullmatch(book["revision"]) and isinstance(book["sprites"], dict) and 0 < len(book["sprites"]) <= 240)
+    plates = book["atlases"]
+    require(isinstance(plates, list) and 0 < len(plates) <= 8)
+    result = {"manifest.json": baseline}
+    pixels = 0
+    for i, plate in enumerate(plates):
+        name = f"plate-{i}.png"
+        w, h = plate["width"], plate["height"]
+        require(plate["name"] == name and HEX.fullmatch(plate["sha256"]))
+        require(all(type(n) is int and 0 < n <= 4096 for n in (w, h)))
+        pixels += w*h
+        require(pixels <= 30_000_000)
+        result[name] = digest(folder / name, cap=min(24_000_000, w*h*5+4096))
+        require(result[name] == plate["sha256"])
+    require(baseline == digest(path, cap=192*1024))
+    return result
 
 
 def vision(studio):
@@ -215,9 +257,14 @@ def inputs(root, args):
         require(read(studio / "package.json")["name"] == "langcore-live2d-studio")
         # Preserve the original workload for pre-companion checkouts, and
         # fingerprint the complete rendering pipeline when any of it is installed.
-        current = STUDIO if any((studio / f).is_file() for f in ARMATURE_MODULES) else LEGACY_STUDIO
+        current = list(LEGACY_STUDIO)
+        for group in (ARMATURE_MODULES, VOLUME_MODULES, PAINTED_MODULES):
+            marker = ("src/engine/appearanceSelection.ts", "src/engine/painted") if group is PAINTED_MODULES else group
+            if any((studio / f).exists() or (studio / f).is_symlink() for f in marker):
+                current += group
         return files(studio, current, True)
 
+    companion = studio / "public/characters/onigiri_mc/painted"
     return {
         "core": lambda: files(root, CORE, True),
         "suite": lambda: files(root / "e2e", SUITE, True),
@@ -227,12 +274,13 @@ def inputs(root, args):
         **{key: lambda spec=spec: pack(assets, spec) for key, spec in PACKS.items()},
         "pages": lambda: pages(assets, args),
         "poses": lambda: poses(assets, args.pose_clips),
+        **({"painted": lambda: painted(studio)} if companion.exists() or companion.is_symlink() else {}),
     }
 
 
 def validate(report):
     require(set(report) == {"schema", "groups"} and type(report["schema"]) is int and report["schema"] == 1)
-    require(set(report["groups"]) == set(GROUPS))
+    require(set(report["groups"]) in (set(GROUPS), set(GROUPS) | {"painted"}))
     for row in report["groups"].values():
         require(set(row) == {"count", "sha256"} and type(row["count"]) is int and
                 0 < row["count"] <= 10000 and HEX.fullmatch(row["sha256"]))
@@ -279,7 +327,7 @@ def main(argv=None, root=ROOT):
             report["groups"][group] = {"count": len(entries), "sha256": hashlib.sha256(canonical(entries)).hexdigest()}
         validate(report)
         if args.against:
-            changed = [k for k in GROUPS if report["groups"][k] != reference["groups"][k]]
+            changed = [k for k in (*GROUPS, "painted") if report["groups"].get(k) != reference["groups"].get(k)]
             print(json.dumps({"ok": not changed, "changed": changed}))
             return int(bool(changed))
         group = "output"

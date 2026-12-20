@@ -1529,7 +1529,7 @@ function syncAvatarLayer() {
     revealWinnerCount: state.revealWinnerCount
   });
 
-  const url = projection.owns() && vm.shouldMountIframe ? placement.url(vm.embedUrl) : "";
+  const url = placement.url(projection.owns() && vm.shouldMountIframe ? vm.embedUrl : "", effectiveStageState?.director?.staging);
   if (state.avatarEmbedMountedUrl !== url) {
     state.avatarEmbedMountedUrl = url;
     state.avatarFrameReady = false;

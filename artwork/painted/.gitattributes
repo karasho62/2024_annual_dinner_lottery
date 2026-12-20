@@ -1,0 +1,4 @@
+# The painted input seal hashes bytes, including line endings.
+*.mjs text eol=lf
+*.json text eol=lf
+registered/register.json -text

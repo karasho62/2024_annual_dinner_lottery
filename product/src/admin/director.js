@@ -566,11 +566,28 @@ export function setupDirector({ root, state, request, refresh, error, control, s
     const busy = Boolean(d.active);
     const active = Boolean(st.connected && a.enabled && !a.suppressedByVideo);
     const held = !!p?.needsReview;
+    const handNote = $("mc-hand-status");
+    const handText = d.active?.kind === "name" || d.readingName
+      ? "讀名中只接受道具更新。請在讀完後再撤麥或選手勢。"
+      : d.micLocked ? "右手已鎖麥。請先解除鎖定，再撤麥或合手。"
+      : "預設主持可自動換手。指定持麥後，請先撤麥再合手。";
+    const hatNote = st.activeAppearance !== "painted" ? "" :
+      st.hatBlockReason === "no-hat" ? "未戴禮帽，脫帽時改為點頭。" :
+      st.hatBlockReason === "hands-busy" ? "雙手已佔用，脫帽時改為點頭。" :
+      st.hatBlockReason === "hand-transition" ? "手勢切換中，脫帽時改為點頭。" : "";
+    if (handNote && handNote.textContent !== handText + hatNote) handNote.textContent = handText + hatNote;
     document.querySelectorAll('[data-action="avatar-cmd"][data-cmd="set-expression"], [data-facial-channel], #aimc-facial-reset').forEach(btn => {
       const wardrobe = btn.dataset.poseEdit === "toggle" || btn.dataset.clearProps === "true";
       const reading = d.active?.kind === "name" || d.readingName;
       btn.disabled = !cueAllowed(s, { action: "set-expression", wardrobe });
-      btn.title = reading ? wardrobe ? "讀完姓名後套用最新選擇" : "讀名期間維持原有姿勢" : "";
+      btn.title = reading ? wardrobe ? "讀完姓名後套用最新選擇" : "讀名期間維持原有姿勢" :
+        btn.dataset.motion === "hat_tip_bow" ? hatNote : "";
+      if (btn.dataset.poseEdit === "hands") {
+        const selected = (a.props || []).includes(btn.dataset.props);
+        btn.setAttribute("aria-pressed", String(selected));
+        btn.classList.toggle("btn-accent", selected);
+        btn.classList.toggle("btn-secondary", !selected);
+      }
       if (btn.dataset.poseEdit === "toggle") {
         const ids = (btn.dataset.props || btn.dataset.prop || "").split(",");
         const selected = ids.every(id => a.props?.includes(id));

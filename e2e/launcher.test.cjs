@@ -49,6 +49,139 @@ function distFixture(t) {
   return dist;
 }
 
+function fixturePng(width, height) {
+  const { crc32, deflateSync } = require("node:zlib");
+  const pngChunk = (name, bytes) => {
+    const data = Buffer.alloc(bytes.length + 12);
+    data.writeUInt32BE(bytes.length);
+    data.write(name, 4);
+    bytes.copy(data, 8);
+    data.writeUInt32BE(crc32(data.subarray(4, -4)), data.length - 4);
+    return data;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(Buffer.alloc((width * 4 + 1) * height), { level: 1 })),
+    pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+test("Studio launcher verifies the local painted companion without making it mandatory", t => {
+  const { studioInfo, PAINTED_SPRITES } = require(ENTRY);
+  const { createHash } = require("node:crypto");
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+  const dir = fixture(t);
+  const inspect = () => studioInfo({ studioDir: dir }).painted;
+  const put = (name, data) => {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), {recursive:true});
+    fs.writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data));
+  };
+  const base = "public/characters/onigiri_mc/";
+  const folder = base + "painted/";
+  put("package.json", { name: "langcore-live2d-studio", version:"1" });
+  put("config/vite.config.ts", {});
+  put("node_modules/vite/package.json", { name:"vite", version:"1.0.0" });
+  put(base + "rig.json", {schema:2, version:"2.3.0", modelName:"onigiri-mc",
+    parts:[{src:"./characters/onigiri_mc/parts/face_base.png"}]});
+  put(base + "parts/face_base.png", Buffer.from("base"));
+  const warnings=[];
+  t.mock.method(console, "log", line => warnings.push(JSON.parse(line)));
+  assert.equal(inspect(), undefined);
+  assert.equal(warnings.length, 0);
+  assert.equal(new Set(PAINTED_SPRITES).size, 172);
+  const png = fixturePng(512,512);
+  const rgba = hash("synthetic");
+  const sprites = Object.fromEntries(PAINTED_SPRITES.map((id, i) =>
+    [id,{atlas:0,uv:[16+(i%14)*33,16+Math.floor(i/14)*33,1,1],x:0,y:0,w:1,h:1,rgba,alpha:[0,0,1,1,1,0]}]));
+  const atlas = {name:"plate-0.png",width:512,height:512,sha256:hash(png),rgba};
+  const profile = {
+    artboard:[1728,2364],fit:[2336,2512],axis:855,gloveScale:4.02,sideL:"screen-right",
+    anchors:{shoulder:{L:[1413,1164],R:[297,1164]},wrist:{L:[1265,1524],R:[445,1524]}},
+    mesh:{crown:[13,22],fore:[22,12]},masks:{hands:"palm-object-fingers"},
+    sockets:{support:[59.34,-53.019],mic:{grip:[289,-35],size:0.68}},
+    rest:{wave:[759,1062,615,1256,-36.9],mic:[591,1473,670,1425,180]},drawOrder:["palm","held","fingers"],
+    poses:{L:["wave","idle","cheer","thumbsup","finger_heart","mini_heart"],
+      R:["mic","idle","cheer","thumbsup","wave","chopsticks"],both:["heart","heart_hollow","heart_glow","onigiri"]},
+    props:Object.fromEntries(["golden_onigiri","trophy","feast_rice_chopsticks","hana_onigiri_snack","full_tea_cup",
+      "feast_bowl_plain","matsuri_fan","party_popper","glowstick_L","glowstick_R","cheer_glowstick"]
+      .map(id => ["prop_" + id, "support"])),
+    decorations:["prop_void_sweat","prop_headband_ganbatte","prop_party_shades","prop_floating_hearts_notes"]
+  };
+  const book = {schema:1,version:"2.6.0",inputRevision:rgba,profile,atlases:[atlas],sprites};
+  const revision = hash(JSON.stringify(book));
+  const save = patch => {
+    const layout = {...book,...patch};
+    put(folder + "manifest.json", {revision:hash(JSON.stringify(layout)), ...layout});
+  };
+  save({});
+  assert.deepEqual(inspect(), {fallback:true});
+  put(folder + "plate-0.png", png);
+  assert.equal(inspect().version,"2.6.0");
+  assert.equal(inspect().plates,1);
+  assert.equal(inspect().revision, revision);
+  assert.equal(inspect().sprites,172);
+  const early = {...sprites};
+  const previousLayouts = { shadow_petal: 170, shadow_spread: 168, shadow_rise: 166, shadow_receive: 164, shadow_tray: 160, shadow_softGrip: 158, shadow_dawn: 154 };
+  for (const id of ["petal", "shadow_petal", "spread", "shadow_spread",
+    "rise", "shadow_rise", "receive", "shadow_receive", "dish", "shadow_dish", "tray", "shadow_tray",
+    "softGrip", "shadow_softGrip", "pinchD", "shadow_pinchD", "dawn", "shadow_dawn"]) {
+    assert.ok(sprites[id]);
+    const missing = {...sprites, placeholder: sprites[id]};
+    delete missing[id];
+    save({sprites:missing});
+    const warned = warnings.length;
+    assert.deepEqual(inspect(),{fallback:true});
+    assert.equal(warnings.length, warned + 1, id + " cannot silently disappear");
+    delete early[id];
+    // Prior layouts have valid digests but lack the newly required hand poses.
+    // They must fall back independently of the classic 2D and R27 checks.
+    if (Object.hasOwn(previousLayouts, id)) {
+      assert.equal(Object.keys(early).length, previousLayouts[id]);
+      save({sprites:early});
+      assert.deepEqual(inspect(),{fallback:true});
+      assert.equal(warnings.length, warned + 2, "warn on old " + previousLayouts[id] + "-sprite layout");
+    }
+  }
+  // The revision covers the compact layout in property order, independently
+  // of whitespace and where the revision key is placed in the source file.
+  put(folder + "manifest.json", Buffer.from(JSON.stringify({...book,revision},null,2)));
+  assert.equal(inspect().revision, revision);
+  const patch = (id, extra) => ({sprites:{...sprites,[id]:{...sprites[id],...extra}}});
+  for (const [id, oldId] of [["hostPalm","mic"],["hostMic","mic_item"],["hostFingers","mic_front"]]) {
+    assert.ok(sprites[id] && !sprites[oldId]);
+    const replaced = {...sprites,[oldId]:sprites[id]};
+    delete replaced[id];
+    save({sprites:replaced});
+    assert.deepEqual(inspect(),{fallback:true});
+  }
+  for (const change of [{schema:"1"},{version:"2.5.0"},{revision:0},{atlases:[]},
+    {revision:"c".repeat(64)}, {revision,...patch("hostMic",{x:1})}, {inputRevision:null},
+    {profile:{...profile,fit:[2260,2512]}},{profile:{...profile,sockets:{support:[0,0]}}},
+    {profile:{...profile,sockets:{...profile.sockets,mic:{size:0.68,grip:[-289,-35]}}}},
+    {profile:{...profile,sockets:{...profile.sockets,mic:{size:1,grip:[289,-35]}}}},
+    {profile:{...profile,drawOrder:["held","palm","fingers"]}},
+    {profile:{...profile,poses:{...profile.poses,both:profile.poses.both.slice(1)}}},
+    patch("hostPalm",{alpha:[0,0,1,1,0,1]}),patch("hostMic",{crop:[0,1,1,1]}),
+    patch("hostMic",{uv:sprites.hostPalm.uv}),patch("hostFingers",{rgba:"bad"}),
+    patch("foreRGrip",{x:1}),patch("crownLUp",{alpha:[0,0,1,1,1,1]}),
+    {atlases:[{...atlas,name:"../plate-0.png"}]},{atlases:[{...atlas,width:2}]},
+    {atlases:[{...atlas,sha256:"b".repeat(64)}]},{sprites:{...sprites,rice:null}},
+    {sprites:{...sprites,rice:{...sprites.rice,uv:[0,1,1,1]}}}]) {
+    save(change);
+    assert.deepEqual(inspect(), {fallback:true});
+  }
+  save({});
+  put(folder + "plate-0.png", png.subarray(0,-1));
+  assert.deepEqual(inspect(), {fallback:true});
+  assert.ok(warnings.every(w => /painted/.test(w.reason)));
+  fs.unlinkSync(path.join(dir, base, "parts/face_base.png"));
+  assert.throws(inspect,/incomplete Studio rig/);
+});
+
 test("Studio launcher reports a partial 3D package, an embedded model and external texture rejection", t => {
   const { studioInfo } = require(ENTRY);
   const dir = fixture(t);
@@ -97,7 +230,6 @@ test("Studio launcher reports a partial 3D package, an embedded model and extern
 test("Studio launcher checks the optional armature without weakening base-rig checks", t => {
   const { studioInfo } = require(ENTRY);
   const { armature, products } = require("../scripts/onigiri_mc_v24_manifest.json");
-  const { crc32, deflateSync } = require("node:zlib");
   const dir = fixture(t);
   const inspect = () => studioInfo({ studioDir: dir });
   const put = (name, data) => {
@@ -105,22 +237,7 @@ test("Studio launcher checks the optional armature without weakening base-rig ch
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data));
   };
-  const pngChunk = (name, bytes) => {
-    const data = Buffer.alloc(bytes.length + 12);
-    data.writeUInt32BE(bytes.length);
-    data.write(name, 4);
-    bytes.copy(data, 8);
-    data.writeUInt32BE(crc32(data.subarray(4, -4)), data.length - 4);
-    return data;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(armature.width);
-  header.writeUInt32BE(armature.height, 4);
-  header[8] = 8;
-  header[9] = 6;
-  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), pngChunk("IHDR", header),
-    pngChunk("IDAT", deflateSync(Buffer.alloc((armature.width * 4 + 1) * armature.height), { level: 1 })),
-    pngChunk("IEND", Buffer.alloc(0))]);
+  const png = fixturePng(armature.width, armature.height);
   put("package.json", { name: "langcore-live2d-studio", version: "0.0.1" });
   put("config/vite.config.ts", {});
   put("node_modules/vite/package.json", { name: "vite", version: "1.0.0" });

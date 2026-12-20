@@ -14,7 +14,8 @@ function createStageChannel({ emit, changed, onLost, now = Date.now, leaseMs = 5
   let trackingCueAt = null;
   const CUES = ["activeGesture", "activeFaceCue"];
   const TELEMETRY = [...CUES, ...CUES.map(key => key + "Label"), "previewMode", "autoGestureSwap", "micLocked",
-    "renderer", "movement", "tracking3d"];
+    "renderer", "movement", "tracking3d", "requestedAppearance", "activeAppearance", "appearanceStatus",
+    "appearanceVersion", "fallbackReason", "hatBlockReason"];
   let revision = 0;
   let connected = false;
   let closed = false;
@@ -83,6 +84,20 @@ function createStageChannel({ emit, changed, onLost, now = Date.now, leaseMs = 5
     const next = {};
     const data = input.stats || {};
     if (["3d", "2d"].includes(data.renderer)) next.renderer = data.renderer;
+    if (data.rigReady === true && next.renderer) {
+      if (["3d", "classic", "painted"].includes(data.requestedAppearance)) next.requestedAppearance = data.requestedAppearance;
+      if (next.renderer === "3d") next.activeAppearance = "3d";
+      else if (data.activeAppearance === "classic" || data.activeAppearance === "painted") next.activeAppearance = data.activeAppearance;
+      if (["ready", "loading", "fallback"].includes(data.appearanceStatus)) next.appearanceStatus = data.appearanceStatus;
+      if (next.activeAppearance === "painted" && data.appearanceVersion === "2.6.0") next.appearanceVersion = data.appearanceVersion;
+      if (next.activeAppearance === "painted" && ["no-hat", "hands-busy", "hand-transition"].includes(data.hatBlockReason)) {
+        next.hatBlockReason = data.hatBlockReason;
+      }
+      if (next.appearanceStatus === "fallback" &&
+          ["unsupported", "missing", "invalid", "timeout", "render", "volume"].includes(data.fallbackReason)) {
+        next.fallbackReason = data.fallbackReason;
+      }
+    }
     if (["ready", "blocked", "moving", "hidden", "fallback", "waiting"].includes(data.movement)) {
       next.movement = data.movement;
     }

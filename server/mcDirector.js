@@ -56,6 +56,7 @@ function createDirector({
     offStageRevision = randomUUID();
   }
   let operatorPose;
+  let poseRevision = 0;
   let restingArms = [];
   let muteDeadline = null;
   let closed = false;
@@ -73,7 +74,7 @@ function createDirector({
   const failureAtPosition = () => Boolean(lastFailed && sequence?.items[sequence.next] === lastFailed.item);
   const view = () => ({
     mode, autoGestureSwap, micLocked, staging, noRig: NO_RIG.has(mode), personality, emotion, pendingRole, pendingRoleId,
-    playbackRevision: playbackToken(), pendingMode, paused, revision, message,
+    playbackRevision: playbackToken(), poseRevision, pendingMode, paused, revision, message,
     segment: segment?.kind || null, mute: mute.status, panicRevision, lastEnded,
     sfxMuted, sfxVolume,
     active: active ? { id: active.id, kind: active.item.kind, status: active.status, text: active.item.text } : null,
@@ -276,8 +277,9 @@ function createDirector({
     if (sequence && hold) sequence.hold = true;
     message = reason;
     if (!keepWardrobe || panic) {
-      if (panic) staging = directions.home(staging.version + 1, staging.renderer);
+      if (panic) staging = directions.home(staging.version + 1, staging.renderer, staging.appearance);
       operatorPose = undefined;
+      poseRevision++;
       restingArms = [];
       if (av().props?.length) updateAvatar({ action: "set-expression", props: [] });
     }
@@ -475,11 +477,14 @@ function createDirector({
     }
   }
 
-  function nextName() {
+  function nextAwardItem() {
     if (!sequence || sequence.hold || sequence.needsReview || sequence.next >= sequence.items.length || paused || !automatic() ||
         active || !enabled() || av().awardPresenterMode !== "aimc") return;
-    const item = sequence.items[sequence.next];
-    void dispatch(item);
+    return sequence.items[sequence.next];
+  }
+  function nextName() {
+    const item = nextAwardItem();
+    if (item) void dispatch(item);
   }
   function lotteryCongrats() {
     if (segment?.kind !== "draw" || !segment.openEnded || !segment.revealed || segment.cancelled ||
@@ -522,7 +527,10 @@ function createDirector({
       sequence.completed.add(sequence.next);
       sequence.next++;
       if (item.kind === "name" && !NO_RIG.has(mode)) {
+        // This one-shot hint concerns only the gap to an automatic next name.
+        const another = !pendingMode && !pendingInsert && nextAwardItem()?.kind === "name";
         configure({ expression: "happy", motionPreset: "name_nod",
+          ...(another && { nameContinues: true }),
           keyframes: bridge.MOTION_PRESETS.name_nod, durationMs: 430 });
       }
     }
@@ -947,6 +955,12 @@ function createDirector({
         const reading = editing && active?.item.kind === "name";
         const supplied = editing && Array.isArray(cmd.props);
         const toggle = supplied && cmd.poseEdit === "toggle";
+        const hands = editing && ["hands", "release", "default", "unmic"].includes(cmd.poseEdit);
+        if (editing && Object.hasOwn(cmd, "expectedPoseRevision") && cmd.expectedPoseRevision !== poseRevision)
+          return fail("手勢或道具已改變，請核對後重試");
+        if (hands && reading) return fail("讀名期間只接受道具更新，請讀完再撤麥或選手勢");
+        if (hands && (!supplied || ["expression", "motionPreset", "leftEye", "rightEye", "mouth"].some(key => Object.hasOwn(cmd, key))))
+          return fail("純手勢不接受表情或動作");
         if (editing && (NO_RIG.has(mode) || blocked())) {
           // Old panels can save a face while a video is on air. Never queue
           // their bundled hands, motion or props for a subsequent operator.
@@ -966,6 +980,8 @@ function createDirector({
           return fail("讀名期間維持原有姿勢，請在讀完後再選動作");
         }
         const current = operatorPose ?? [];
+        const handEdit = hands ? bridge.editHands(current, cmd.poseEdit, cmd.props, micLocked) : undefined;
+        if (handEdit?.error) return fail(handEdit.error);
         const removing = toggle && cmd.props.length > 0 && cmd.props.every(id => current.includes(id));
         const motionPreset = editing && !removing && !reading && Object.hasOwn(bridge.MOTION_PRESETS, cmd.motionPreset)
           ? cmd.motionPreset : undefined;
@@ -973,7 +989,8 @@ function createDirector({
           ["listening", "introduce", "name_nod", "photo", "double_cheer", "hat_tip_bow", "dance_groove"].includes(motionPreset) && !items.length ||
           (motionPreset === "void_shrug" && items.every(id => id === "prop_void_sweat")));
         const selection = supplied || motionPreset
-          ? bridge.buildPoseSelection(toggle ? bridge.editPoseSelection(current, cmd.props, restingArms) : cmd.props,
+          ? bridge.buildPoseSelection(hands ? handEdit.ids :
+            toggle ? bridge.editPoseSelection(current, cmd.props, restingArms) : cmd.props,
             temporary ? "cue" : "operator")
           : undefined;
         if (supplied && cmd.props.length && !removing && !selection.poseIntent.ids.length) return fail("無效的手勢或道具");
@@ -984,15 +1001,19 @@ function createDirector({
         if (editing) {
           if (selection?.poseIntent.source === "operator") {
             operatorPose = [...selection.poseIntent.ids];
-            if (!toggle) restingArms = operatorPose.filter(id => /^arm_[LR]/.test(id) &&
-              id !== "arm_R" && id !== "arm_R_chopsticks");
+            poseRevision++;
+            // Keep a free hand's pre-grip pose when the other wrist changes.
+            // A mask belongs only to this edit, never to wardrobeSnapshot().
+            if (!toggle) restingArms = bridge.restingAfterEdit(restingArms, operatorPose, handEdit?.handMask);
+            if (hands || toggle) selection.poseIntent.handMask = hands
+              ? handEdit.handMask : bridge.changedHands(current, operatorPose);
           }
           const expression = bridge.mapLogicalExpressionToStudio(av().expression);
           if (!selection) {
             configure({ expression });
             break;
           }
-          if (reading) {
+          if (reading || hands) {
             channel.send("config", { config: { mode, ...selection, replaceGesture: true, wardrobeOnly: true } });
             break;
           }

@@ -81,6 +81,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   let leaseDeadline = 0;
   let leaseTimer, leaseId = null, revokeGen = 0;
   let pendingAwardPlay = null, playGateGen = 0;
+  let paintedStage = false, leadWanted = false, nameGuardUntil = 0;
   let posting = false;
   let queued = false;
   let mayClaim = !preview;
@@ -134,6 +135,9 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   let deviceWarning = "";
   let activeVisual;
   let rejoinCue;
+  // A name owns the hands during award synchronization and audio decoding.
+  // From the first real sample, Studio's normal speech clock owns the hold.
+  let loadingName;
   const stats = { audioReady: false, silent: true, cameraActive: false };
   function owns() {
     if (primary && performance.now() >= leaseDeadline) lose();
@@ -199,6 +203,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     if (!mounted || !frameLoaded || !iframe.contentWindow) return;
     if (payload.type === "AVATAR_RENDER_PAUSE") {
       renderPaused = !!payload.paused;
+      if (renderPaused) updateNameLead(null);
       lastRender = performance.now();
     }
     // Discovery probes address the current document. Camera, acting and
@@ -278,11 +283,21 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       ...(!keepFace && { question: phrase?.question })
     };
   }
+  function clearLoadingName(cue, started = false) {
+    if (!loadingName || loadingName !== cue) return;
+    loadingName = undefined;
+    if (!started && rigReady && owns()) {
+      post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: false });
+    }
+  }
   function frame(cue, status, timeMs, durationMs, level, phrase) {
+    // Match the renderer's 120 ms acknowledgement bridge and 430 ms nod.
+    if (status === "ended" && cue.nameReading) nameGuardUntil = performance.now() + 120;
+    if (status !== "playing") clearLoadingName(cue, status === "started");
     if (cue === rejoinCue && status !== "playing") {
       rejoinCue = null;
       // The last sample may arrive before a recovered renderer can rejoin.
-      if (cue.nameReading && owns() && rigReady) {
+      if (cue.nameReading && !loadingName && owns() && rigReady) {
         post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: false });
       }
     }
@@ -324,9 +339,11 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     if (status !== "started" && status !== "playing") activeVisual = null;
   }
   function stopVisual(stopCamera, { panic = false, keepWardrobe = false } = {}) {
+    nameGuardUntil = 0;
     if (stopCamera) stopPreview("stopped");
     activeVisual = null;
     rejoinCue = null;
+    loadingName = undefined;
     cameraConfig = null;
     faceSeq = poseSeq = 0;
     lastVisual = {};
@@ -338,8 +355,21 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       ...(keepWardrobe && operatorPose && { keepWardrobe: true }), ...(panic ? { panic: true } : {}) });
     if (stopCamera) clearTracking();
   }
+  function savedPose({ props, poseIntent }) {
+    // A one-shot wrist edit scopes the current gesture override. A fresh
+    // renderer must receive the full selection, not a replay of the edit.
+    const { handMask, ...selection } = poseIntent;
+    return { props, poseIntent: selection };
+  }
   function config(data, seq) {
-    const { startCamera, stopCamera, calibrate, mappingOnly, ...visual } = data;
+    const { startCamera, stopCamera, calibrate, mappingOnly, nameContinues, ...visual } = data;
+    if (data.motionPreset === "name_nod" && performance.now() < nameGuardUntil) {
+      // Do not replay the one-shot hint in lastVisual. The next play takes
+      // over before decode, with the ordinary hold and failure handling.
+      const continuing = nameContinues === true && leadAvailable();
+      if (continuing) visual.nameContinues = true;
+      nameGuardUntil = performance.now() + (continuing ? 1500 : 430);
+    }
     for (const key of ["autoGestureSwap", "micLocked"]) {
       if ((seq || mappingOnly) && typeof visual[key] === "boolean") lastVisual[key] = visual[key];
     }
@@ -353,7 +383,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     }
     if (seq) {
       if (visual.poseIntent?.source === "operator" && Array.isArray(visual.poseIntent.ids) && visual.props) {
-        operatorPose = { props: visual.props, poseIntent: visual.poseIntent };
+        operatorPose = savedPose(visual);
         refreshPose = false;
       } else if (!visual.poseIntent && visual.replaceGesture && !visual.motionPreset && !visual.keyframes?.length) {
         operatorPose = visual.props ? { props: visual.props } : undefined;
@@ -404,6 +434,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   }
   function markRig(value, message = "") {
     if (!value) {
+      updateNameLead(null);
       stopPreview("renderer-lost");
       finishPreload();
     }
@@ -445,8 +476,8 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     cameraConfig = null;
     const av = latest.avatar;
     const item = audio.active();
-    const reading = item && !item.done && item.cue.nameReading && !item.cue.silent &&
-      !item.cue.noRig && Number.isFinite(item.start);
+    const reading = !!loadingName || (item && !item.done && item.cue.nameReading &&
+      !item.cue.silent && !item.cue.noRig && Number.isFinite(item.start));
     config({ mode: d.mode || "auto", autoGestureSwap: d.autoGestureSwap ?? true, micLocked: d.micLocked ?? false,
       leftEye: av.leftEye ?? "inherit", rightEye: av.rightEye ?? "inherit", mouth: av.mouth ?? "inherit",
       personality: d.personality, emotion: d.emotion,
@@ -498,6 +529,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   }
   function embed(url) {
     if (url === mounted) return;
+    updateNameLead(null);
     stopPreview("unmounted");
     const prev = mounted;
     mounted = url;
@@ -573,6 +605,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     if (rigReady && owns() && !isPanicked && stageInstance && m.stageInstance === stageInstance &&
         (m.type === "AVATAR_STAGE_BOUNDS" || m.type === "AVATAR_STAGE_READY" ||
           (m.type === "AVATAR_STAGE_STATUS" && m.status === "renderer-changed"))) {
+      updateNameLead(m);
       onStageBounds?.(m);
     }
     if (m.type === "AVATAR_STAGE_NOT_READY") {
@@ -583,6 +616,13 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
           ? "角色載入失敗（" + m.detail + "）" : "角色載入失敗");
     }
     if (m.type !== "AVATAR_STAGE_STATUS") return;
+    if (m.status === "name-lead") {
+      if (rigReady && paintedStage && owns() && !isPanicked && stageInstance && m.stageInstance === stageInstance) {
+        if (m.activeAppearance !== undefined || m.appearanceStatus !== undefined) updateNameLead(m);
+        else leadWanted = m.paintedNameLead === true;
+      }
+      return;
+    }
     if (m.status === "registration-reconnecting") {
       if (rigWarning !== RECONNECTING_WARNING) {
         rigWarning = RECONNECTING_WARNING;
@@ -602,6 +642,11 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       if (item?.cue.cueId === m.cueId && !item.done && !item.cue.silent) {
         activeVisual = null;
         rejoinCue = item.cue;
+        // Studio has expired its visual cue, but this name is still playing.
+        // Keep the wardrobe hidden until the same route resumes or ends.
+        if (item.cue.nameReading && rigReady && owns() && !isPanicked) {
+          post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: true });
+        }
       }
     } else if (m.status === "camera-devices" && Array.isArray(m.devices)) {
       // Camera identifiers are scoped to the Studio origin.
@@ -740,7 +785,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       refreshPose = true;
       return;
     }
-    operatorPose = { props: wardrobe.props, poseIntent: wardrobe.poseIntent };
+    operatorPose = savedPose(wardrobe);
     if (rigReady) post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, ...operatorPose, wardrobeOnly: true });
   }
   async function beat() {
@@ -839,7 +884,10 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       }
     }
   }
-  const onVisibilityChange = () => { lastRender = performance.now(); };
+  const onVisibilityChange = () => {
+    lastRender = performance.now();
+    if (document.hidden) updateNameLead(null);
+  };
   document.addEventListener("visibilitychange", onVisibilityChange);
   let tickTimer = setInterval(() => {
     expireManualClaim();
@@ -1018,50 +1066,104 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       (!cue.awardSectionId || view.award.sectionId === cue.awardSectionId) &&
       (!cue.awardStep || view.award.step === cue.awardStep));
   }
+  // The live renderer, never the requested appearance, knows if a hand is
+  // actually occupied. A false edge during a withdrawal is for the NEXT line.
+  function updateNameLead(message) {
+    paintedStage = message?.activeAppearance === "painted" &&
+      message.appearanceStatus === "ready" && !message.fallback &&
+      (message.renderer === undefined || message.renderer === "2d");
+    leadWanted = paintedStage && message.paintedNameLead === true;
+    if (!paintedStage && pendingAwardPlay?.leadUntil) checkPendingAwardPlay();
+  }
+  function leadAvailable() {
+    return paintedStage && rigReady && mounted && frameLoaded && iframe.contentWindow &&
+      !renderPaused && !document.hidden && latest?.avatar?.online !== false;
+  }
+  function finishLead(pending, hold) {
+    if (!pending?.leadUntil) return;
+    pending.leadUntil = 0;
+    if (hold) loadingName = pending.cue;
+    post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, prepareName: false,
+      ...(hold && { holdForName: true }) });
+  }
   function cancelPendingAwardPlay() {
-    clearTimeout(pendingAwardPlay?.timer);
+    const pending = pendingAwardPlay;
     pendingAwardPlay = null;
     playGateGen++;
+    clearTimeout(pending?.timer);
+    finishLead(pending, false);
+    clearLoadingName(pending?.cue);
   }
   function speechBlocked(view) {
     return view?.video?.active || ["human", "video"].includes(view?.director?.mode) ||
       view?.avatar?.slotOverride === "hidden";
   }
+  function armPlayCheck(pending) {
+    // Always count from the original play command. The hand movement runs
+    // inside any pending award-page wait and cannot extend its deadline.
+    const next = pending.leadUntil || pending.deadline;
+    let armed = false;
+    pending.timer = setTimeout(() => {
+      if (!armed || pendingAwardPlay !== pending) return;
+      checkPendingAwardPlay();
+      if (pendingAwardPlay === pending) armPlayCheck(pending);
+    }, Math.max(0, Math.ceil(next - performance.now())));
+    armed = true;
+  }
   function checkPendingAwardPlay(fromSync = false) {
-    if (!pendingAwardPlay) return;
-    const { cue, gen, deadline, lastRefreshAt } = pendingAwardPlay;
+    if (!pendingAwardPlay || !owns()) return;
+    const pending = pendingAwardPlay;
+    const { cue, gen, deadline, lastRefreshAt } = pending;
     const now = performance.now();
-    if (now >= deadline) {
+    const matched = !isAwardCue(cue) || matchesRenderedAward(cue, latest);
+    if (now >= deadline && (pending.waitingPage || !matched)) {
       cancelPendingAwardPlay();
       void report(cue, "failed", { detail: "舞台頒獎頁面尚未同步，請核對後重試" });
-    } else if (matchesRenderedAward(cue, latest)) {
-      clearTimeout(pendingAwardPlay.timer);
+      return;
+    }
+    if (pending.leadUntil && (now >= pending.leadUntil || !leadAvailable())) finishLead(pending, true);
+    if (matched && !pending.leadUntil) {
+      clearTimeout(pending.timer);
       pendingAwardPlay = null;
       // Let the caller finish rendering the award cards before starting audio.
       Promise.resolve().then(() => {
         if (gen === playGateGen && owns() && !isPanicked && !speechBlocked(latest) &&
-            matchesRenderedAward(cue, latest)) void audio.play(cue);
+            (!isAwardCue(cue) || matchesRenderedAward(cue, latest))) void audio.play(cue);
+        else clearLoadingName(cue);
       });
-    } else if (fromSync && now - lastRefreshAt >= 250) {
-      pendingAwardPlay.lastRefreshAt = now;
+    } else if (!matched && fromSync && now - lastRefreshAt >= 250) {
+      pending.lastRefreshAt = now;
       onRefresh();
     }
   }
   function play(cue) {
     cancelPendingAwardPlay();
     if (isPanicked) return;
-    if (!isAwardCue(cue) || matchesRenderedAward(cue, latest)) {
+    const now = performance.now();
+    const waitingPage = isAwardCue(cue) && !matchesRenderedAward(cue, latest);
+    let leadUntil = 0;
+    if (cue.nameReading && !cue.noRig && !cue.silent) {
+      if (leadWanted && leadAvailable() && now >= nameGuardUntil && !audio.active() && awardSyncTimeoutMs > 0 &&
+          !latest?.director?.noRig && !hidden.has(latest?.director?.mode) && !speechBlocked(latest)) {
+        leadWanted = false;
+        leadUntil = now + Math.min(370, awardSyncTimeoutMs);
+        post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, prepareName: true });
+      } else {
+        loadingName = cue;
+        if (rigReady) post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: true });
+      }
+    }
+    // The guard belongs only to the gap. A retry after a failed load
+    // must use the current actor's hands, not the previous name.
+    nameGuardUntil = 0;
+    if (!waitingPage && !leadUntil) {
       void audio.play(cue);
       return;
     }
-    const now = performance.now();
-    let armed = false;
-    const timer = setTimeout(() => {
-      if (armed) checkPendingAwardPlay();
-    }, awardSyncTimeoutMs);
-    armed = true;
-    pendingAwardPlay = { cue, gen: playGateGen, deadline: now + awardSyncTimeoutMs, lastRefreshAt: now, timer };
-    onRefresh();
+    pendingAwardPlay = { cue, gen: playGateGen, waitingPage, leadUntil,
+      deadline: now + awardSyncTimeoutMs, lastRefreshAt: now };
+    armPlayCheck(pendingAwardPlay);
+    if (waitingPage) onRefresh();
   }
 
   function handle(event) {
@@ -1092,15 +1194,17 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
         }
         break;
       case "config":
-        if (m.config.noRig) stopVisual(true);
-        else config(m.config, m.seq);
+        if (m.config.noRig) {
+          if (pendingAwardPlay?.leadUntil) cancelPendingAwardPlay();
+          stopVisual(true);
+        } else config(m.config, m.seq);
         break;
       case "play": play(m); break;
       case "operator": void operator(m); break;
       case "staging":
         if (rigReady && !isPanicked && latest?.avatar?.enabled && !latest?.video?.active) {
           onStaging?.(m);
-          if (m.reset && m.staging?.renderer === "3d" && m.retry && stageInstance) {
+          if (m.reset && (m.staging?.renderer === "3d" || m.staging?.appearance === "painted") && m.retry && stageInstance) {
             post({ type: "AVATAR_STAGE_RETRY", stageInstance });
           }
         }
@@ -1142,7 +1246,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     }
     latest = view;
     if (!owns()) return;
-    if (speechBlocked(view)) cancelPendingAwardPlay();
+    if (speechBlocked(view) || (pendingAwardPlay?.leadUntil && view.director?.noRig)) cancelPendingAwardPlay();
     else checkPendingAwardPlay(true);
     if (typeof view.director?.sfxMuted === "boolean" && audio.sfxState().muted !== view.director.sfxMuted) {
       audio.setSfxMuted(view.director.sfxMuted);

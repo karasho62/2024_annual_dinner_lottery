@@ -2,6 +2,7 @@
 // never one per pointer sample. Emergency return is always allowed to overtake.
 const controls = {
   renderer: { "3d": "三維", "2d": "平面" },
+  appearance: { painted: "精繪" },
   mode: { smart: "智能站位", free: "自由活動" },
   x: { ".12": "左側", ".5": "中央", ".88": "右側", auto: "自動" },
   yaw: { "-90": "朝左", "0": "面向觀眾", "90": "朝右", "180": "背向", auto: "自動" },
@@ -14,6 +15,20 @@ const message = {
   moving: "走位中", blocked: "已在安全邊界停步", hidden: "已讓出台面", ready: "已就位",
   waiting: "確認角色範圍中", fallback: "三維未就緒，使用平面角色"
 };
+const fallback = {
+  unsupported: "此版本不支援精繪", missing: "找不到精繪素材", invalid: "精繪校驗失敗",
+  timeout: "精繪載入逾時", render: "精繪顯示失敗", volume: "三維載入失敗"
+};
+function display(st) {
+  const active = st.renderer === "3d" ? "三維" : st.activeAppearance === "painted" ? "精繪" : "平面";
+  if (st.requestedAppearance !== "painted") return active;
+  if (st.appearanceStatus === "fallback") {
+    const reason = Object.hasOwn(fallback, st.fallbackReason) ? fallback[st.fallbackReason] : "精繪未就緒";
+    return reason + "，使用" + active + "。按精繪重試";
+  }
+  if (st.appearanceStatus === "loading") return "載入精繪，使用" + active;
+  return active === "精繪" && st.appearanceVersion === "2.6.0" ? "精繪 2.6.0" : active;
+}
 const tracking = { tracked: "真人跟隨", inferred: "推算中", lost: "暫失追蹤", manual: "手動" };
 const valueOf = (kind, value) => kind === "x" || kind === "yaw" ? value === "auto" ? null : Number(value) : value;
 const button = (kind, value, name) =>
@@ -28,7 +43,7 @@ export function setupDirectorStage(view, control) {
     <div class="mc-floor-heading">
       <div><h3 id="mc-floor-title">角色走位</h3>
         <span role="status" id="mc-floor-status">等待主投影</span></div>
-      <div class="mc-floor-buttons">${group("renderer")}
+      <div class="mc-floor-buttons">${group("renderer")}${group("appearance")}
         <button type="button" class="btn btn-secondary btn-sm" data-staging="home"
           title="停止動作和位移跟隨，在安全側回到正面。播音不變。" disabled>緊急回位</button>
       </div>
@@ -67,18 +82,22 @@ export function setupDirectorStage(view, control) {
     const ready = st?.rigReady && st.renderer === "3d";
     const calibrated = Number.isFinite(st?.stageX) ? Math.round(st.stageX * 100) : null;
     const label = !st?.connected ? "等待主投影" : cannot ? "角色離場" : !st.rigReady ? "連接角色中" :
-      [ready ? "三維" : "平面", message[st.movement],
+      [display(st), message[st.movement],
         ready && calibrated != null && "實際位置 " + calibrated + "%",
         ready && d.mode === "full" && tracking[st.tracking3d]].filter(Boolean).join(" · ");
     if ($("status").textContent !== label) $("status").textContent = label;
     $("controls").hidden = !ready;
+    $("status").dataset.appearance = st?.activeAppearance || "";
+    $("status").dataset.appearanceStatus = st?.appearanceStatus || "";
+    $("status").dataset.fallbackReason = st?.fallbackReason || "";
     for (const el of root.querySelectorAll("[data-staging]")) {
       const kind = el.dataset.staging;
-      el.disabled = !!cannot || (kind !== "home" && busy > 0) || (kind !== "renderer" && !ready) ||
+      el.disabled = !!cannot || (kind !== "home" && busy > 0) || (!["renderer", "appearance"].includes(kind) && !ready) ||
         (kind === "follow" && d?.mode !== "full" && !config?.follow) ||
         (kind === "cue" && el.dataset.value !== "idle" && d?.active?.kind === "name");
       if (el.tagName !== "BUTTON" || ["cue", "home"].includes(kind)) continue;
-      const current = kind === "renderer" ? st?.renderer : config?.[kind];
+      const current = kind === "renderer" || kind === "appearance"
+        ? (st?.activeAppearance === "painted" ? "painted" : st?.renderer) : config?.[kind];
       const pressed = kind === "follow" ? !!config?.follow : current === valueOf(kind, el.dataset.value);
       el.setAttribute("aria-pressed", String(pressed));
     }

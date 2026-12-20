@@ -8,7 +8,10 @@ const validRenderer = r => r === "3d" || r === "2d";
 // local floor contact, so yaw and jumping never relocate the stage anchor.
 export function createStagePlacement(dom, post, moved, relayout) {
   const slot = dom.avatarStageSlot;
-  const startup = new URLSearchParams(location.search).get("renderer") === "3d" ? "3d" : "2d";
+  const query = new URLSearchParams(location.search);
+  const startup = query.get("renderer") === "3d" ? "3d" : "2d";
+  const startPainted = query.get("renderer") === "2d" && query.get("appearance") === "painted";
+  let appearance, mountedSrc, mountedUrl, hatBlockReason;
   let settings = { version: -1, mode: "smart" };
   let epoch, renderer, fallback, visible, active, scene, handoff, lockedSide, reading, mode, freshAt;
   let pose = fixed, tracked, x, footX, velocity = 0, lastAt, urgentUntil = 0;
@@ -16,13 +19,27 @@ export function createStagePlacement(dom, post, moved, relayout) {
   let raf, layoutAt = 0, queueAt = 0, boxes, movement, dead = false, maskedUntil = 0;
 
   function requested() { return validRenderer(settings.renderer) ? settings.renderer : startup; }
-  function url(src) {
-    // Keep the embed URL stable. A live renderer switch must leave the
-    // current lease, audio stream and configured iframe intact.
-    if (!src || startup === "2d") return src;
-    const embed = new URL(src, location.href);
-    embed.searchParams.set("renderer", "3d");
-    return embed.href;
+  function wantsPainted(config = settings) {
+    return validRenderer(config?.renderer)
+      ? config.renderer === "2d" && config.appearance === "painted" : startPainted;
+  }
+  function url(src, config) {
+    // Snapshot on mount only. Live changes leave the lease, audio and iframe intact.
+    if (!src) {
+      mountedSrc = mountedUrl = undefined;
+      return src;
+    }
+    if (src === mountedSrc) return mountedUrl;
+    mountedSrc = src;
+    const mode = validRenderer(config?.renderer) ? config.renderer : startup;
+    mountedUrl = src;
+    if (mode === "3d" || wantsPainted(config)) {
+      const embed = new URL(src, location.href);
+      embed.searchParams.set("renderer", mode);
+      if (wantsPainted(config)) embed.searchParams.set("appearance", "painted");
+      mountedUrl = embed.href;
+    }
+    return mountedUrl;
   }
   function wake() {
     if (!dead && !raf && visible) raf = requestAnimationFrame(paint);
@@ -47,6 +64,22 @@ export function createStagePlacement(dom, post, moved, relayout) {
   function bounds(data) {
     if (!validRenderer(data.renderer)) return;
     if (typeof data.fallback === "boolean") fallback = data.fallback;
+    // BOUNDS updates geometry only. READY / renderer-changed acknowledge a
+    // particular local appearance; older Studios can still show classic 2D.
+    if (data.type !== "AVATAR_STAGE_BOUNDS") {
+      const acknowledged = data.requestedAppearance;
+      const legacy = !["3d", "painted", "classic"].includes(acknowledged);
+      const active = data.renderer === "3d" ? "3d" :
+        data.activeAppearance === "painted" && data.appearanceVersion === "2.6.0" ? "painted" : "classic";
+      if (active === "painted") slot.dataset.appearance = "painted";
+      else if (slot.dataset?.appearance) delete slot.dataset.appearance;
+      appearance = {
+        active, acknowledged, legacy,
+        status: ["ready", "loading", "fallback"].includes(data.appearanceStatus) ? data.appearanceStatus : undefined,
+        reason: ["unsupported", "missing", "invalid", "timeout", "render", "volume"].includes(data.fallbackReason)
+          ? data.fallbackReason : undefined
+      };
+    }
     if (renderer !== data.renderer) {
       renderer = data.renderer;
       freshAt = null;
@@ -54,6 +87,9 @@ export function createStagePlacement(dom, post, moved, relayout) {
       lastTransform = undefined;
       layoutAt = 0;
       if (lockedSide) relayout();
+    }
+    if (data.type === "AVATAR_STAGE_BOUNDS") {
+      hatBlockReason = ["no-hat", "hands-busy", "hand-transition"].includes(data.hatBlockReason) ? data.hatBlockReason : undefined;
     }
     if (data.type === "AVATAR_STAGE_BOUNDS" && renderer === "3d") {
       const parsed = parseBounds(data);
@@ -93,7 +129,8 @@ export function createStagePlacement(dom, post, moved, relayout) {
     if (mode !== "full") tracked = undefined;
     if (reading) cue = undefined;
     if (!ready) {
-      sent = cue = renderer = fallback = motion = tracked = freshAt = undefined;
+      sent = cue = renderer = fallback = appearance = motion = tracked = freshAt = hatBlockReason = undefined;
+      if (slot.dataset?.appearance) delete slot.dataset.appearance;
       pose = fixed;
     }
     visible = show;
@@ -157,7 +194,8 @@ export function createStagePlacement(dom, post, moved, relayout) {
       trip = walk ? journey(dx * innerWidth, velocity, innerWidth, frameWidth, speed) : undefined;
     }
     const avatar3d = { renderer: requested(), yaw, followYaw: settings.yaw == null && !walk,
-      action, actionId: motion, durationMs: cue?.durationMs || 0, ...trip };
+      action, actionId: motion, durationMs: cue?.durationMs || 0, ...trip,
+      ...(wantsPainted() && { appearance: "painted" }) };
     const key = JSON.stringify(avatar3d);
     if (sent === key) return;
     sent = key;
@@ -169,7 +207,7 @@ export function createStagePlacement(dom, post, moved, relayout) {
     const duration = lastAt == null ? 0 : now - lastAt;
     lastAt = now;
     if (renderer !== "3d") {
-      if (requested() === "3d" || settings.renderer === "2d") command(now, 0);
+      if (requested() === "3d" || settings.renderer === "2d" || wantsPainted()) command(now, 0);
       clean();
       movement = requested() === "3d" ? fallback ? "fallback" : "waiting" : "ready";
       return;
@@ -255,11 +293,24 @@ export function createStagePlacement(dom, post, moved, relayout) {
     command(now, dx, body.w, speed);
     if (Math.abs(dx) > .00001 || cue) wake();
   }
+  function appearanceStats() {
+    if (!renderer) return {};
+    const requestedAppearance = wantsPainted() ? "painted" : requested() === "3d" ? "3d" : "classic";
+    const activeAppearance = renderer === "3d" ? "3d" : appearance?.active === "painted" ? "painted" : "classic";
+    const rejected = requestedAppearance === "painted" && appearance?.legacy;
+    const confirmedFailure = appearance?.acknowledged === requestedAppearance && appearance?.status === "fallback";
+    const failed = rejected || confirmedFailure || (requestedAppearance === "3d" && fallback);
+    return { requestedAppearance, activeAppearance,
+      appearanceStatus: failed ? "fallback" : requestedAppearance === activeAppearance ? "ready" : "loading",
+      ...(activeAppearance === "painted" && { appearanceVersion: "2.6.0", hatBlockReason }),
+      ...(failed && { fallbackReason: rejected ? "unsupported" : appearance?.reason ||
+        (requestedAppearance === "painted" ? "render" : "volume") }) };
+  }
   return {
     url, sync, bounds,
     command: m => accept(m, true),
     side: () => renderer === "3d" ? lockedSide : null,
-    stats: () => ({ renderer, movement: visible ? movement : "hidden",
+    stats: () => ({ renderer, ...appearanceStats(), movement: visible ? movement : "hidden",
       stageX: active && x != null ? footX : undefined,
       tracking3d: active && mode === "full" ? (performance.now() - freshAt > 650 ? "lost" : pose.tracking3d) : "manual" }),
     resize() { layoutAt = 0; wake(); },

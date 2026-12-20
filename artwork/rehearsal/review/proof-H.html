@@ -1,0 +1,18 @@
+<article class="proof"><small class="label">F26H　 /　独立候选</small>
+<h2>先看观众能不能认出它，再看手怎样接上。</h2>
+<p>2.5D 版使用 12 月 20 日全身图的身材、纹理和服装。眼神、眉毛、帽檐和礼服有各自的位移。头和身体只做小幅偏转，保留三维 R27 的独立入口。</p>
+<div class="strip"><a href="play-h.html">在本机试演</a><a href="faces/index.html">52 组表情</a><a href="names/h01/index.html">读名对照</a><a href="viewport/index.html">肩袖与边界</a><a href="aligned-h/00.jpeg">12 月 20 日原图</a><a href="encoreH/greeting/take.mp4">开场母片</a></div>
+<div class="proof-grid"><div class="box"><small class="label">01　 /　原画笑口</small><a href="front-h/front-white.png"><img alt="空心手势" src="front-h/front-white.png" loading="lazy" style="width:100%;border-radius:10px"></a><b>双峰和拇指下缘</b><span>上指节略盖领结，掌底在白衬衫上投影。拇指不靠整组下移来对齐。</span></div>
+<div class="box"><small class="label">02　 /　垂手</small><a href="front-h/rest-white.png"><img alt="闭口放松" src="front-h/rest-white.png" loading="lazy" style="width:100%;border-radius:10px"></a><b>肩头和空出来的门襟</b><span>停顿时嘴巴能闭上。抬手后露出的金边、扣眼和袖根经过单独补绘。</span></div>
+<div class="box"><small class="label">03　 /　主持</small><a href="front-h/wave-white.png"><img alt="挥手和握麦" src="front-h/wave-white.png" loading="lazy" style="width:100%;border-radius:10px"></a><b>左手挥手，右手握麦</b><span>左、右以角色为准。点开任意一张可查看全取景原尺寸 2336 × 2512。</span></div></div>
+<p class="warn">本包截取至上传前的 F26H。已补绘翻掌与收指，肩头在抬帽时多留了袖根，转腕时按物品的实际宽度给手臂留空间。正式演出端没有替换。跟随用固定输入，试音为本地合成，真实表演者、摄像头、音响及 LED 屏仍需现场验收。</p></article>
+<article class="proof"><h2>这一轮解决了什么</h2>
+<ul><li>挥手、两手成形、垂手和持物都取自同一套实时骨架。保留 00 图的白腕口和 v2.3 挥手的掌腕比例，外形随手指弯曲变化。用白腕口归一到 214 像素时，新旧的挥手掌宽约为 242 和 240。若按两代西装肩宽同比换算，当前掌宽会比旧款大约 48%。</li>
+<li>托物的手心保留了指缝和接触阴影。掌底、柄身和前指分开绘制。取出和收回道具会在掌中展开或收拢。捧心转换成饭团之前先松手、翻掌再合拢。<a href="transfers-h/shapes/take.mp4">看双手四态互换</a>。</li>
+<li>换手时为手背、侧掌、翻掌和伸指补上了过渡。交叉检查<a href="handheld-h/stick-trade/take.mp4">红棒和麦克风互换</a>以及<a href="handheld-h/scrub/take.mp4">中途取消</a>。两手都被占用、合心或戴着头带时，脱帽改为点头致意。</li>
+<li>仅撤麦不会清除其他装饰。导播明确锁麦时，自动比心不会抢走话筒。模拟读名中途更换手持物，结束后按最新选择恢复。模拟每秒 5 帧又刻意在前几帧遮挡时会漏掉短暂的点赞。5 Hz 冷启动至少需要 0.6 秒的连续观察。</li></ul></article>
+<article class="proof"><h2>已完成的本机检查</h2>
+<ul><li>逐项看 16 组姿势、36 种左右手混搭、15 件道具。连续动作内另有帽子、律动、突发切换、读名和极限抬手。点击肩手特写下的“看进入和退出”可直接看到同一项的实拍。</li>
+<li>Studio 单元测试 628 项通过，1 项平台限定跳过。类型检查、构建和角色包验证通过。独立试演室 90 项交互通过，包括读名和恢复。本包已验证主仓启动器和图集契约。主仓全套测试和舞台长稳此前在 G 版执行，H 版归档时尚未复跑完成。</li>
+<li>美术锁定 71 份输入，172 个图块（含阴影）。两次空目录重建各 179 件与安装版本逐件相同。<a href="aligned-h/painted.lock.json">查看清单</a>。570,182 帧几何扫描没有翻面，925,496 帧转腕扫描没有跳过中间手型。</li>
+<li>浏览器注入故障和恢复共 16 项。外观正常切换时等待新画面完成再替换，缺失资源时会显示原经典二维。<a href="sound/motion/studio-reference.mp4">Studio 试音实录</a> · <a href="README.txt">查看交接说明</a>。</li></ul></article>

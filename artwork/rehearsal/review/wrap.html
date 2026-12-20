@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>饭团司仪 · 精绘 2.5D 试映厅</title>
+<style>/*STYLES*/</style></head>
+<body>
+<header><div class="wrap topline"><a class="brand" href="#screen" aria-label="饭团司仪试映厅">
+<svg width="41" height="42" viewBox="0 0 60 60" aria-hidden="true"><path fill="#fff9ee" d="M12 23Q29 -7 48 23C66 53 46 55 31 55S-5 53 12 23Z"/><path fill="#111f30" d="M22 53V43q0-3 3-3h10q3 0 3 3v10"/><g fill="#111f30"><ellipse cx="21" cy="29" rx="2.6" ry="3.8"/><ellipse cx="39" cy="29" rx="2.6" ry="3.8"/></g><path d="M26 33q4 5 8 0" stroke-width="2" fill="none" stroke-linecap="round" stroke="#995635"/><g transform="translate(35 9) rotate(19)"><rect fill="#cba362" x="-14" y="-8" width="28" height="12" rx="4"/><path d="M-14 0h28" stroke="#121e30" stroke-width="3"/><rect fill="#f9d28d" x="-19" y="3" width="38" height="4" rx="2"/></g></svg>
+<span>饭团司仪<small>ONIGIRI &nbsp; / &nbsp; MC</small></span></a>
+<nav aria-label="试映厅章节" id="nav"><a href="#screen">十秒试映</a><a href="#reference">原画对照</a><a href="#hands">肩手特写</a><a href="#motion">连续动作</a><a href="#proof">验收记录</a></nav>
+<a class="studio" href="play-h.html">离线试演 <span>↗</span></a></div></header>
+<main class="wrap">
+<section id="screen" aria-labelledby="reelTitle">
+<div class="section-head"><div><small class="label">01 &nbsp; / &nbsp; SCREENING ROOM</small><h1 id="reelTitle">从挥手问好，到双手比心。</h1></div><div class="ticket"><b>精绘 2.5D</b><span>%%LABEL%%</span><span>独立候选</span></div></div>
+<div class="theatre">
+<div class="media"><video id="film" playsinline controls preload="metadata" aria-label="十秒主持短片" poster="%%POSTER%%" src="%%HERO%%"></video></div>
+<div class="program">
+<div class="slip"><small>首看推荐</small><span id="clock">00.00 / 10.00</span></div>
+<h2 id="title">开场问候</h2>
+<p id="desc">原速看整段。读名时留意口型，撤麦后再看指尖如何合拢。</p>
+<div id="chapters" aria-label="试映分镜"></div>
+<div class="transport"><button id="toggle" class="primary">▶ 播放</button><button id="prev" title="前一帧">−1 帧</button><button id="next" title="后一帧">+1 帧</button>
+<label class="sr" for="pace">播放速度</label><select id="pace"><option value="1">1 ×</option><option value=".5">½ ×</option><option value=".25">¼ ×</option></select></div>
+<div class="smallstrip"><span id="vf">1190 × 1288　30 fps</span><a id="raw" href="%%HERO%%" target="_blank" rel="noopener">打开原片 ↗</a></div>
+</div></div>
+<div class="film-picks" id="films"></div><p class="note">同一套实时渲染代码按固定时间步逐帧导出。旁白为本地合成试音，所有跟随输入均为模拟。第一个版本适合直接播放，选 60 帧母片可慢放看手指。</p>
+</section>
+<section id="reference" hidden aria-labelledby="refTitle">
+<div class="section-head"><div><small class="label">02 &nbsp; / &nbsp; ART DIRECTION</small><h1 id="refTitle">把原画和成片叠起来看。</h1></div><div id="viewTabs" class="strip"></div></div>
+<div class="duo">
+<div class="comparison-box" id="compareBox" tabindex="0" aria-label="原图与候选版叠加。使用下方滑杆或左右方向键">
+<img id="rightPic" alt="精绘版"><div class="masked" id="mask"><img id="leftPic" alt="对照图"></div><div id="cut"></div>
+<span class="tag lt" id="leftCap"></span><span class="tag rt">精绘版</span>
+</div>
+<div class="essay">
+<p class="label">同姿态 &nbsp; / &nbsp; 同镜位</p><h2>先看眼神和轮廓，再看手指。</h2>
+<p id="refText"></p>
+<div class="actions"><label for="split">分界线</label><input id="split" type="range" min="0" max="100" value="50"><output id="percent">50%</output></div>
+<div class="strip"><button id="original">只看左图</button><button id="flip">来回对照</button><button id="current">只看精绘</button></div>
+<div id="regions" class="strip"></div>
+<div class="micro" id="micro"><div><img id="detailA" alt="原图局部"></div><div><img id="detailB" alt="精绘局部"></div></div>
+</div></div>
+<div class="section-head minor"><h2>历代同高全身</h2><div class="strip" id="historyChoices"></div></div>
+<div class="historic" id="history"></div>
+<p class="note">各版脚底对齐，按可见身高等比缩放。旧版保留各自的身材，未拉伸。点图查看原尺寸。</p>
+</section>
+<section id="hands" hidden aria-labelledby="handTitle">
+<div class="section-head"><div><small class="label">03 &nbsp; / &nbsp; COSTUME &amp; PROPS</small><h1 id="handTitle">同一副手套，逐个动作核对。</h1></div>
+<div class="strip" id="catalogTabs"></div></div>
+<div class="look">
+<div class="rack"><p class="label" id="rackTitle"></p><div id="rackItems"></div><div id="matrix"></div></div>
+<div class="portrait"><div class="portrait-h"><h2 id="portraitLabel"></h2><div id="theme" class="strip"></div></div>
+<div class="plate" id="plate"><img id="full" alt="状态全身图"><span id="cursor"></span></div>
+<div class="smallstrip"><span id="which"></span><a id="fullLink" href="#" target="_blank" rel="noopener">打开全图 ↗</a></div></div>
+<div class="inspection"><div class="portrait-h"><h2>局部放大</h2><output id="zoomValue">3.7 ×</output></div><div id="scope"><img id="scopePic" alt="指定位置的局部特写"></div>
+<div class="actions"><label for="zoom">倍率</label><input type="range" min="1" step="0.1" max="6" id="zoom" value="3.7"></div><div class="strip" id="locations"></div><p id="focusTip" class="note"></p><p class="note">左、右按饭团自己的方向。点全身图或在图上拖动可查看任意部位。细节取自 2336 × 2512 原尺寸渲染。倍率相对本页全身图。</p><div class="strip inspectMore"><a href="#motion" class="minorLink" id="seeClip">看进入和退出 →</a><a id="nativeLink" class="minorLink" target="_blank" rel="noopener" href="#">原尺寸透明图 ↗</a></div></div>
+</div>
+</section>
+<section id="motion" hidden aria-labelledby="motionTitle">
+<div class="section-head"><div><small class="label">04 &nbsp; / &nbsp; IN MOTION</small><h1 id="motionTitle">看动作怎样接上。</h1></div><div class="strip" id="groups"></div></div>
+<div class="duo">
+<div class="moviecard"><video id="excerpt" controls playsinline preload="none" aria-label="动作片段"></video>
+<div class="transport"><button id="playScene" class="primary">▶ 播放</button><button id="before">−1 帧</button><button id="after">+1 帧</button><label for="slow" class="sr">播放速度</label><select id="slow"><option value="1">1 ×</option><option value=".5">½ ×</option><option value=".25">¼ ×</option></select><label><input type="checkbox" id="repeat" checked> 循环</label></div></div>
+<div class="essay"><div class="smallstrip"><span class="label" id="scount"></span><a href="#" id="source" target="_blank" rel="noopener">打开原片 ↗</a></div>
+<h2 id="sceneTitle"></h2><p id="sceneNotes"></p><div id="scenes" class="strip"></div><div class="smallstrip"><span id="frameNumber"></span><a href="#" id="trajectory" target="_blank" rel="noopener">逐帧记录 ↗</a></div>
+<p class="note">测试片保留打断、急切、持物与空手的过渡。相机固定，部分片段为无声。点击画面播放，或暂停后按帧定位。</p></div></div>
+</section>
+<section id="proof" hidden aria-labelledby="checkTitle">
+<div class="section-head"><div><small class="label">05 &nbsp; / &nbsp; REVIEW NOTES</small><h1 id="checkTitle">验收记录与交接</h1></div><div class="ticket"><b>%%LABEL%%</b><span>未替换正式版</span></div></div>
+%%PROOF%%
+</section>
+</main>
+<footer class="wrap"><span>饭团司仪　·　精绘 2.5D　 / 　%%LABEL%%</span><span>本机离线验收　·　仅模拟输入</span></footer>
+<noscript>交互对照需启用浏览器 JavaScript。首段十秒片可直接播放。</noscript>
+<script>const data=/*DATA*/;</script><script>/*APP*/</script>
+</body></html>

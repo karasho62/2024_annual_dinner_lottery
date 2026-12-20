@@ -214,6 +214,41 @@ test('Monitor defaults to black and both live cue states and video warning meet 
   }
 });
 
+test('every wardrobe request from the panel carries its pinned revision, including clearing all items', async () => {
+  const source=sources['admin/index.js'];
+  const send=source.slice(source.indexOf('async function handleAvatarControl('),
+    source.indexOf('async function handleAvatarSpeak('));
+  const sent=[];
+  const ui={state:{director:{poseRevision:0,playbackRevision:'playing'}}};
+  const submit=require('node:vm').runInNewContext(send+'\nhandleAvatarControl', {
+    ui, async apiRequest(url, options) {
+      assert.equal(url,'/api/admin/avatar/control');
+      sent.push(JSON.parse(options.body));
+      return {httpOk:true,data:{ok:true}};
+    }
+  });
+  const clear={action:'set-expression',expression:'default',props:[]};
+  await submit(clear);
+  assert.equal(sent.at(-1).expectedPoseRevision,0);
+  assert.equal(sent.at(-1).expectedPlaybackRevision,'playing');
+  ui.state.director.poseRevision=8;
+  for (const change of [
+    {motionPreset:'photo',props:['arm_L_finger_heart','arm_R']},
+    {poseEdit:'toggle',props:['prop_trophy']},{poseEdit:'unmic',props:['arm_R_idle']},{}
+  ]) {
+    await submit({...clear,...change});
+    assert.equal(sent.at(-1).expectedPoseRevision,8);
+  }
+  await submit({...clear,expectedPoseRevision:2,expectedPlaybackRevision:'old'});
+  assert.equal(sent.at(-1).expectedPoseRevision,2);
+  assert.equal(sent.at(-1).expectedPlaybackRevision,'old');
+  await submit({action:'set-expression',leftEye:'closed'});
+  assert.equal(Object.hasOwn(sent.at(-1),'expectedPoseRevision'),false);
+  delete ui.state.director.poseRevision;
+  await submit(clear);
+  assert.equal(Object.hasOwn(sent.at(-1),'expectedPoseRevision'),false);
+});
+
 test('Face buttons preserve props and structural updates retain the original facial controls', () => {
   const source = sources['admin/index.js'];
   const start = source.indexOf('function syncFacialControls()');

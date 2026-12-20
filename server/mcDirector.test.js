@@ -383,6 +383,37 @@ scenario("tracker preload is a device-free operator request only on the idle pri
   assert.equal(h.cmd("preload-tracking").ok, false);
 });
 
+scenario("only an automatic inter-name nod carries a transient hand guard", t => {
+  const h = setup(t);
+  h.page();
+  const total = h.view().progress.total;
+  assert.ok(total > 1);
+  for (let i = 0; i < total; i++) {
+    const item = h.last();
+    h.finish(item);
+    const nod = h.last("config").config;
+    assert.equal(nod.motionPreset, "name_nod");
+    assert.equal(nod.durationMs, 430);
+    assert.equal(nod.nameContinues, i + 1 < total ? true : undefined);
+    assert.equal(h.report("ended", item), false);
+    h.tick(150);
+  }
+  assert.equal(h.events("play").length, total);
+  assert.equal(h.events("config").filter(m => m.config.nameContinues).length, total - 1);
+});
+
+scenario("an insert or mode change supersedes the next name", async t => {
+  for (const reason of ["mode", "insert"]) {
+    const h = setup(t);
+    h.page();
+    h.ack("started");
+    if (reason === "mode") h.mode("manual");
+    else assert.equal((await h.director.speak(insert)).waiting, true);
+    h.ack("ended");
+    assert.ok(!h.events("config").some(m => m.config.nameContinues));
+  }
+});
+
 scenario("A03 edited names stay on hold until the operator confirms", t => {
   const h = setup(t);
   h.page();
@@ -1701,6 +1732,228 @@ scenario("3D staging never interrupts names and resets before old commands can r
   assert.equal(h.cmd("stage-3d", make("x", .5)).ok, false);
   h.control("restore", { panicRevision: h.view().panicRevision });
   assert.equal(h.cmd("stage-3d", oldHome).ok, false);
+});
+
+scenario("painted local appearance survives a reset and a lease change without replaying movement", t => {
+  const h = setup(t);
+  const command = (kind, value) => h.cmd("stage-3d", { kind, value,
+    expectedStagingVersion: h.view().staging.version, expectedPlaybackRevision: h.view().playbackRevision });
+  for (const value of ["2.5d", "3d", "../painted", "https://elsewhere/plate", ["painted"], null, {}]) {
+    assert.equal(command("appearance", value).ok, false);
+  }
+  assert.equal(command("renderer","painted").ok,false);
+  assert.equal(command("appearance","painted").ok,true);
+  assert.equal(h.view().staging.renderer,"2d");
+  assert.equal(h.view().staging.appearance,"painted");
+  assert.equal(h.last("staging").retry,true);
+  assert.equal(command("home").ok,true);
+  assert.equal(h.view().staging.appearance,"painted");
+  h.channel.presence({ stageId: "main", release: true });
+  h.channel.presence({ stageId: "main" });
+  assert.equal(h.view().staging.appearance,"painted");
+  assert.equal(command("renderer","2d").ok,true);
+  assert.equal(h.view().staging.appearance,undefined);
+  assert.equal(command("appearance","painted").ok,true);
+  assert.equal(command("renderer","3d").ok,true);
+  assert.equal(h.view().staging.appearance,undefined);
+  assert.ok(!h.view().staging.cue);
+});
+
+scenario("painted stage telemetry is bounded, lease-owned and clears on a classic frame", t => {
+  const h=setup(t);
+  const stats = { rigReady:true, renderer:"2d", requestedAppearance:"painted", activeAppearance:"painted",
+    appearanceStatus:"ready", appearanceVersion:"2.6.0", hatBlockReason:"hands-busy" };
+  const send = patch => h.channel.presence({stageId:"main",stats:{...stats,...patch}});
+  send({});
+  for (const key of Object.keys(stats)) assert.equal(h.channel.view()[key],stats[key]);
+  for (const reason of ["no-hat", "hand-transition", "custom", undefined]) {
+    send({hatBlockReason:reason});
+    assert.equal(h.channel.view().hatBlockReason,reason === "custom" ? undefined : reason);
+  }
+  assert.equal(h.channel.presence({ stageId:"watcher",stats:{...stats,activeAppearance:"classic"} }).primary,false);
+  assert.equal(h.channel.view().activeAppearance,"painted");
+  send({activeAppearance:"classic",appearanceStatus:"fallback",fallbackReason:"invalid"});
+  assert.equal(h.channel.view().fallbackReason,"invalid");
+  assert.equal(h.channel.view().appearanceVersion,undefined);
+  assert.equal(h.channel.view().hatBlockReason,undefined);
+  send({appearanceStatus:"fallback",fallbackReason:"C:/private",appearanceVersion:"../../asset",
+    activeAppearance:"<img>",requestedAppearance:"constructor",hatBlockReason:"unexpected"});
+  for (const key of ["fallbackReason","appearanceVersion","activeAppearance","requestedAppearance","hatBlockReason"]) {
+    assert.equal(h.channel.view()[key],undefined);
+  }
+  send({rigReady:false});
+  assert.equal(h.channel.view().activeAppearance,undefined);
+});
+
+scenario("default mic, pinned mic, explicit release, hollow and resting are separate, face-neutral operations", t => {
+  const h = setup(t);
+  const set = (poseEdit,props) => h.control("set-expression", { poseEdit, props,
+    expectedPoseRevision:h.view().poseRevision, expectedPlaybackRevision:h.view().playbackRevision });
+  const hands = () => Object.keys(h.last("config").config.props).filter(id =>
+    id.startsWith("arm_") && h.last("config").config.props[id]).sort();
+  const both = ["arm_both_heart_hollow"];
+  const rest = ["arm_L_idle","arm_R_idle"];
+  const extras = ["prop_party_shades","prop_headband_ganbatte"];
+  h.control("set-expression",{ expression:"cry",props:extras });
+  const face=h.avatar().expression;
+  set("default",[]);
+  assert.deepEqual(hands(),["arm_L","arm_R"]);
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids,extras);
+  set("hands",both);
+  assert.deepEqual(hands(),both);
+  set("release",rest);
+  set("hands",["arm_L","arm_R"]);
+  assert.deepEqual(hands(),["arm_L","arm_R"]);
+  assert.match(h.cmd("set-expression",{ poseEdit:"hands", props:both }).error,/撤麥/);
+  const late = { poseEdit:"hands", props:["arm_R"], expectedPoseRevision:h.view().poseRevision };
+  set("unmic",["arm_R_idle"]);
+  assert.deepEqual(hands(),["arm_L","arm_R_idle"]);
+  assert.equal(h.cmd("set-expression",late).ok,false);
+  set("hands",both);
+  assert.deepEqual(hands(),both);
+  const c = h.last("config").config;
+  assert.ok(c.wardrobeOnly && !c.expression && !c.motionPreset && !c.mouth && !c.props.headdress_top_hat);
+  assert.equal(h.avatar().expression,face);
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids,[...extras,...both]);
+  set("release",rest);
+  assert.deepEqual(hands(),rest);
+  h.control("set-expression",{motionPreset:"dance_groove",props:["arm_L_cheer","arm_R_cheer"]});
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids,[...extras,...rest]);
+  h.channel.presence({stageId:"main",release:true});
+  h.channel.presence({stageId:"main"});
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids,[...extras,...rest]);
+});
+
+scenario("a late clear from the panel cannot erase a newer wrist even within one playback revision", t => {
+  const h=setup(t);
+  h.control("set-expression",{poseEdit:"toggle",props:["prop_trophy"]});
+  const pending={props:[],expression:"default",expectedPoseRevision:h.view().poseRevision,
+    expectedPlaybackRevision:h.view().playbackRevision};
+  h.control("set-expression",{poseEdit:"hands",props:["arm_R_thumbsup"]});
+  assert.equal(h.view().playbackRevision,pending.expectedPlaybackRevision);
+  const before=h.director.wardrobeSnapshot();
+  assert.deepEqual(before.poseIntent.ids,["prop_trophy","arm_R_thumbsup"]);
+  assert.match(h.cmd("set-expression",pending).error,/手勢或道具已改變/);
+  assert.deepEqual(h.director.wardrobeSnapshot(),before);
+  // The original API omitted pose revisions and may still send explicit clears.
+  h.control("set-expression",{props:[]});
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids,[]);
+});
+
+scenario("editing one wrist preserves the other wrist's pre-grip choice without retaining props", t => {
+  const h = setup(t);
+  const set = (poseEdit, ...props) => {
+    h.control("set-expression", { poseEdit, props, expectedPoseRevision:h.view().poseRevision,
+      expectedPlaybackRevision:h.view().playbackRevision });
+    const { poseIntent, props:table } = h.last("config").config;
+    const snapshot = h.director.wardrobeSnapshot();
+    assert.deepEqual(snapshot.props, table);
+    assert.deepEqual(snapshot.poseIntent, { source:"operator", ids:poseIntent.ids });
+    return poseIntent;
+  };
+  for (const [held, first, op, second] of [
+    ["prop_trophy", "arm_L_thumbsup", "unmic", "arm_R_idle"],
+    ["prop_trophy", "arm_L_thumbsup", "hands", "arm_R_thumbsup"],
+    ["prop_glowstick_R", "arm_R_thumbsup", "hands", "arm_L_finger_heart"]
+  ]) {
+    set("default");
+    set("hands",first);
+    assert.deepEqual(set("toggle",held).ids,[held]);
+    assert.deepEqual(set(op,second).ids,[held,second]);
+    assert.deepEqual(set("toggle",held).ids.sort(),[first,second].sort());
+    // Replacing the prop or reacquiring a lease must not discard the wrist history.
+    set("toggle",held);
+    set(op,second);
+    const current = held === "prop_trophy" ? "prop_matsuri_fan" : held;
+    if (current !== held) set("toggle",current);
+    h.channel.presence({stageId:"main",release:true});
+    h.channel.presence({stageId:"main"});
+    assert.deepEqual(set("toggle",current).ids.sort(),[first,second].sort());
+    set("toggle",held);
+    set("release","arm_L_idle","arm_R_idle");
+    set("toggle",held);
+    assert.deepEqual(set("toggle",held).ids.sort(),["arm_L_idle","arm_R_idle"]);
+  }
+});
+
+scenario("one-shot wrist edits carry the changed hand mask without claiming a default-fill left wave", t => {
+  const h = setup(t);
+  const set = (poseEdit, ...props) => {
+    h.control("set-expression", { poseEdit, props, expectedPoseRevision:h.view().poseRevision,
+      expectedPlaybackRevision:h.view().playbackRevision });
+    const config = h.last("config").config;
+    assert.equal("handMask" in h.director.wardrobeSnapshot().poseIntent,false);
+    return config.poseIntent;
+  };
+  assert.deepEqual(set("unmic","arm_R_idle"),{ source:"operator", ids:["arm_R_idle"], handMask:2 });
+  assert.equal(h.last("config").config.props.arm_L,true);
+  assert.equal(set("hands","arm_L_thumbsup").handMask,1);
+  assert.deepEqual(set("hands","arm_R_thumbsup"),{
+    source:"operator", ids:["arm_L_thumbsup","arm_R_thumbsup"], handMask:2
+  });
+  for (const [prop,mask] of [
+    ["prop_party_shades",0],["prop_party_shades",0],["prop_trophy",1],["prop_trophy",1],
+    ["prop_feast_bowl_plain",3],["prop_glowstick_R",3],["prop_glowstick_R",2]
+  ]) assert.equal(set("toggle",prop).handMask,mask,prop);
+  assert.equal(set("hands","arm_both_heart_hollow").handMask,3);
+  assert.equal(set("release","arm_L_idle","arm_R_idle").handMask,3);
+  assert.equal(set("default").handMask,3);
+  h.control("set-expression", {props:["arm_L_thumbsup"],handMask:2});
+  assert.deepEqual(h.last("config").config.poseIntent,{ source:"operator",ids:["arm_L_thumbsup"] });
+});
+
+scenario("ordered prop changes keep exactly the same slots in stage patches and reconnect snapshots", t => {
+  const h = setup(t);
+  const { ALL_AVATAR_PROPS } = require("./avatarBridge");
+  const extra = new Set(["prop_floating_hearts_notes", "prop_headband_ganbatte", "prop_party_shades", "prop_void_sweat"]);
+  const slots = id => extra.has(id) ? 0 : id === "prop_feast_bowl_plain" ? 3 : id === "prop_glowstick_R" ? 2 : 1;
+  let pairs = 0;
+  for (const first of ALL_AVATAR_PROPS) for (const second of ALL_AVATAR_PROPS) {
+    if (first === second) continue;
+    h.control("set-expression", { props: [first] });
+    h.control("set-expression", { poseEdit: "toggle", props: [second],
+      expectedPoseRevision: h.view().poseRevision, expectedPlaybackRevision: h.view().playbackRevision });
+    const kept = (slots(first) & slots(second)) ? [second] : [first, second];
+    const frame = h.last("config").config;
+    assert.deepEqual(frame.poseIntent.ids, kept);
+    assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids, kept);
+    for (const id of ALL_AVATAR_PROPS) assert.equal(frame.props[id], kept.includes(id));
+    pairs++;
+  }
+  assert.equal(pairs, 210);
+});
+
+scenario("hand operations do not dislodge prior items, queue during a name, or accept contradictory choices", t => {
+  const h = setup(t);
+  const set = (poseEdit,props,extras) => h.cmd("set-expression", {poseEdit,props,...extras});
+  assert.ok(set("toggle",["prop_trophy"]).ok);
+  assert.ok(set("unmic",["arm_R_idle"]).ok);
+  assert.deepEqual(h.avatar().props,["prop_trophy","arm_R_idle"]);
+  assert.ok(set("hands",["arm_R_thumbsup"]).ok);
+  const before=h.director.wardrobeSnapshot();
+  for(const [op,props] of [["hands",["arm_both_onigiri"]],["hands",["arm_R","arm_R_idle"]],
+    ["hands",["arm_R","arm_both_heart"]],["unmic",["arm_R_idle"]],["hands",["prop_trophy"]],
+    ["release",[]],["default",["arm_L"]],["hands",["constructor"]],["unmic",[]]]) {
+    assert.equal(set(op,props).ok,false);
+    assert.deepEqual(h.director.wardrobeSnapshot(),before);
+  }
+  assert.equal(set("hands",["arm_R_wave"],{expression:"cry"}).ok,false);
+  h.control("set-mocap-config",{micLocked:true});
+  assert.equal(set("unmic",["arm_R_idle"]).ok,false);
+  assert.ok(set("release",["arm_L_idle","arm_R_idle"]).ok);
+  assert.ok(h.last("config").config.props.arm_R);
+  h.control("set-mocap-config",{micLocked:false});
+  h.page();
+  const name = h.last();
+  h.ack("started");
+  for (const [op,props] of [["hands",["arm_both_heart_hollow"]],["unmic",["arm_R_idle"]],["default",[]]]) {
+    assert.match(set(op,props).error,/讀名/);
+  }
+  assert.ok(set("toggle",["prop_golden_onigiri"]).ok);
+  assert.ok(h.last("config").config.wardrobeOnly);
+  h.ack("ended",name);
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids,["prop_golden_onigiri"]);
+  assert.equal(h.view().progress.completed,1);
 });
 
 scenario("3D stage cannot route arbitrary cue values, protocol fields or commands to hidden stages", t => {

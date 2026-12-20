@@ -1,0 +1,419 @@
+{
+  "artboard": [
+    1728,
+    2364
+  ],
+  "fit": [
+    2336,
+    2512
+  ],
+  "axis": 855,
+  "gloveScale": 4.02,
+  "sideL": "screen-right",
+  "registration": "7403e5f436ed724b",
+  "anchors": {
+    "capTop": [
+      893,
+      103
+    ],
+    "brim": {
+      "L": [
+        1352,
+        562
+      ],
+      "R": [
+        703,
+        302
+      ]
+    },
+    "brows": {
+      "L": [
+        1059,
+        625
+      ],
+      "R": [
+        679,
+        625
+      ]
+    },
+    "eyes": {
+      "L": [
+        1065,
+        795
+      ],
+      "R": [
+        666,
+        795
+      ]
+    },
+    "mouth": [
+      864,
+      918
+    ],
+    "lapel": {
+      "L": [
+        1456,
+        1079
+      ],
+      "R": [
+        257,
+        1079
+      ]
+    },
+    "bow": [
+      855,
+      1199
+    ],
+    "stud": [
+      855,
+      1467
+    ],
+    "shoulder": {
+      "L": [
+        1413,
+        1164
+      ],
+      "R": [
+        297,
+        1164
+      ]
+    },
+    "elbow": {
+      "L": [
+        1490,
+        1507
+      ],
+      "R": [
+        220,
+        1507
+      ]
+    },
+    "wrist": {
+      "L": [
+        1265,
+        1524
+      ],
+      "R": [
+        445,
+        1524
+      ]
+    },
+    "touch": {
+      "index": [
+        857,
+        1372
+      ],
+      "thumb": [
+        857,
+        1568
+      ]
+    },
+    "feet": {
+      "L": [
+        1089,
+        2296
+      ],
+      "R": [
+        588,
+        2295
+      ]
+    }
+  },
+  "mesh": {
+    "crown": [
+      13,
+      22
+    ],
+    "fore": [
+      22,
+      12
+    ],
+    "underarm": [
+      6,
+      13
+    ],
+    "rice": [
+      23,
+      19
+    ],
+    "hatShade": [
+      14,
+      10
+    ],
+    "sock": [
+      4,
+      10
+    ],
+    "shorts": [
+      12,
+      10
+    ],
+    "mouth": [
+      20,
+      4
+    ],
+    "eye": [
+      9,
+      16
+    ],
+    "hollow": [
+      23,
+      18
+    ],
+    "pinch": [
+      18,
+      18
+    ],
+    "roll": [
+      13,
+      10
+    ],
+    "grip": [
+      8,
+      12
+    ],
+    "chopsticks": [
+      14,
+      12
+    ],
+    "hostMic": [
+      1,
+      1
+    ]
+  },
+  "masks": {
+    "isolation": "straight-alpha",
+    "upload": "premultiplied",
+    "contact": "source-atop",
+    "iris": "eyelid",
+    "jacket": "front-return",
+    "cuff": "registered-lip",
+    "hands": "palm-object-fingers",
+    "hat": "thumb-brim-index",
+    "glow": "independent",
+    "bodyRepair": "repair.png"
+  },
+  "poseFormat": [
+    "wristRadius",
+    "wristY",
+    "elbowRadius",
+    "elbowY",
+    "braceletDegrees"
+  ],
+  "rest": {
+    "wave": [
+      759,
+      1062,
+      615,
+      1256,
+      -36.9
+    ],
+    "idle": [
+      686,
+      1635,
+      638,
+      1384,
+      80.8
+    ],
+    "mic": [
+      591,
+      1473,
+      670,
+      1425,
+      180
+    ],
+    "hollow": [
+      410,
+      1524,
+      635,
+      1507,
+      175.68
+    ],
+    "cheer": [
+      742,
+      992,
+      658,
+      1266,
+      -47.2
+    ],
+    "thumbsup": [
+      738,
+      1197,
+      604,
+      1367,
+      -16.1
+    ],
+    "finger_heart": [
+      739,
+      1162,
+      606,
+      1361,
+      -36.1
+    ],
+    "mini_heart": [
+      677,
+      1217,
+      593,
+      1410,
+      -28.3
+    ],
+    "support": [
+      659,
+      1318,
+      648,
+      1516,
+      -39.1
+    ],
+    "thick": [
+      705,
+      1209,
+      616,
+      1436,
+      -33.5
+    ],
+    "thin": [
+      714,
+      1198,
+      620,
+      1426,
+      -41.8
+    ],
+    "chopsticks": [
+      543,
+      1426,
+      658,
+      1532,
+      225
+    ],
+    "red": [
+      404.299,
+      1520,
+      635,
+      1507,
+      180
+    ],
+    "triangle": [
+      400.191,
+      1520,
+      635,
+      1507,
+      180
+    ]
+  },
+  "poses": {
+    "L": [
+      "wave",
+      "idle",
+      "cheer",
+      "thumbsup",
+      "finger_heart",
+      "mini_heart"
+    ],
+    "R": [
+      "mic",
+      "idle",
+      "cheer",
+      "thumbsup",
+      "wave",
+      "chopsticks"
+    ],
+    "both": [
+      "heart",
+      "heart_hollow",
+      "heart_glow",
+      "onigiri"
+    ]
+  },
+  "props": {
+    "prop_golden_onigiri": "support",
+    "prop_trophy": "support",
+    "prop_feast_rice_chopsticks": "support",
+    "prop_hana_onigiri_snack": "support",
+    "prop_full_tea_cup": "support",
+    "prop_feast_bowl_plain": "support",
+    "prop_matsuri_fan": "thin",
+    "prop_party_popper": "thick",
+    "prop_glowstick_L": "thick",
+    "prop_glowstick_R": "thick",
+    "prop_cheer_glowstick": "thick"
+  },
+  "decorations": [
+    "prop_void_sweat",
+    "prop_headband_ganbatte",
+    "prop_party_shades",
+    "prop_floating_hearts_notes"
+  ],
+  "sockets": {
+    "support": [
+      59.34,
+      -53.019
+    ],
+    "thin": [
+      30.248,
+      -46.056
+    ],
+    "thick": [
+      41.328,
+      -34.524
+    ],
+    "mic": {
+      "space": "11-grip",
+      "pivot": [
+        440,
+        853
+      ],
+      "grip": [
+        289,
+        -35
+      ],
+      "size": 0.68,
+      "emerge": "palm-scale"
+    },
+    "chopsticks": {
+      "axis": "horizontal",
+      "emerge": [
+        5,
+        14
+      ]
+    },
+    "brim": [
+      42.25,
+      -65.45
+    ],
+    "fanShift": [
+      -11,
+      -86
+    ]
+  },
+  "drawOrder": [
+    "feet",
+    "upper",
+    "headbandBack",
+    "body",
+    "underarm",
+    "fore",
+    "pinchBack",
+    "hat",
+    "ornament",
+    "shadow",
+    "paired",
+    "palm",
+    "held",
+    "fingers",
+    "pinchFront"
+  ],
+  "registrationNotes": {
+    "contact": "00-original.jpeg",
+    "referenceWave": "v2.3.0",
+    "wristSpace": "model-px",
+    "heel": [
+      2.3,
+      -1.6
+    ],
+    "pads": [
+      0.99,
+      -0.99
+    ],
+    "axis": 855
+  }
+}

@@ -564,6 +564,138 @@ function volumeInfo(rigFile) {
   }
 }
 
+// Keep the external 2.6 contract in step with Studio's painted/book.ts and
+// painted/scene.ts. The v2.4 armature still has its own, different mic sprites.
+const PAINTED_SPRITES = (() => {
+  const cast = ["pinchA", "pinchB", "pinchC", "pinchD", "dawn", "softGrip", "tray", "dish", "receive", "rise", "spread", "petal",
+    "rice", "wave", "idle", "cheer", "hostPalm", "hostMic",
+    "hollowL", "hollowR", "soft", "half", "open", "folded", "arc", "curve", "rollIn", "edgeOn", "rollOut",
+    "support", "thin", "thick", "chopsticks", "thumbsup", "mini_heart", "finger_heart", "ruby",
+    "redL", "redR", "triangleL", "triangleR"];
+  const layers = [...cast, ...cast.map(k => "shadow_" + k), "shadow_base", "hostFingers",
+    "floor", "shorts", "torso", "hatShade", "hat", "brim", "cavity", "tongue", "mouthLine", "round", "pout",
+    "cryLine", "drool", "chopsticks_front", "chopsticks_item", "support_front", "thin_front", "thick_front",
+    "prop_golden_onigiri", "prop_trophy", "prop_hana_onigiri_snack", "prop_feast_rice_chopsticks",
+    "prop_feast_bowl_plain", "prop_full_tea_cup", "prop_matsuri_fan", "prop_party_popper",
+    "heart_light", "mini_heart_light", "finger_heart_light", "lightBloom", "prop_headband_ganbatte_front",
+    "prop_headband_ganbatte_back", "pinch_front", "prop_party_shades", "prop_void_sweat", "prop_floating_hearts_notes"];
+  for (const side of ["L", "R"]) {
+    for (const part of ["sock", "shoe", "blush", "brow", "eye", "iris", "catch", "glint", "shut", "lid",
+      "heartEye", "moneyEye", "cryEye", "starEye", "surpriseEye", "stud", "return", "prop_glowstick_", "loop_"]) {
+      layers.push(part + side);
+    }
+    for (const panel of ["crown", "fore"]) {
+      const key = panel + side;
+      layers.push(key, key + "Down", key + "Up");
+      if (side === "R") layers.push(key + "Grip");
+    }
+  }
+  return Object.freeze(layers);
+})();
+
+// Optional painted companion. Keep this read-only preflight independent of
+// the old rig and R27 checks. File names are derived locally, never from URLs.
+function paintedInfo(rigFile) {
+  const folder = path.join(path.dirname(rigFile), "painted");
+  const valid = condition => { if (!condition) throw new Error("painted"); };
+  const integer = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
+  const fingerprint = v => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
+  const read = (name, cap) => {
+    const file = path.join(folder, name);
+    const stat = fs.lstatSync(file);
+    valid(stat.isFile() && stat.size > 0 && stat.size <= cap);
+    const bytes = fs.readFileSync(file);
+    valid(bytes.length === stat.size);
+    return bytes;
+  };
+  try {
+    const dir = fs.lstatSync(folder, { throwIfNoEntry: false });
+    if (!dir) return;
+    valid(dir.isDirectory());
+    const manifest = read("manifest.json", 192 * 1024);
+    const book = JSON.parse(manifest.toString("utf8"));
+    // Same bytes as Studio's TextEncoder over JSON.stringify(layout). Keep
+    // parsed property order, omit only revision, and exclude file whitespace.
+    const { revision, ...layout } = book;
+    valid(fingerprint(revision) && sha(JSON.stringify(layout)) === revision);
+    valid(book.schema === 1 && book.version === "2.6.0" && fingerprint(book.inputRevision) &&
+      Array.isArray(book.atlases) && integer(book.atlases.length, 1, 8) &&
+      book.sprites && typeof book.sprites === "object" && !Array.isArray(book.sprites) &&
+      Object.keys(book.sprites).length === PAINTED_SPRITES.length &&
+      PAINTED_SPRITES.every(id => Object.hasOwn(book.sprites, id)));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const tuple = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+    const p = book.profile;
+    const sockets = p?.sockets;
+    valid(same(p?.artboard, [1728, 2364]) && same(p.fit, [2336, 2512]) && p.axis === 855 &&
+      p.gloveScale === 4.02 && p.sideL === "screen-right" && same(p.mesh?.crown, [13, 22]) &&
+      same(p.mesh?.fore, [22, 12]) && p.masks?.hands === "palm-object-fingers" &&
+      ["L", "R"].every(side => tuple(p.anchors?.shoulder?.[side], 2) && tuple(p.anchors?.wrist?.[side], 2)) &&
+      tuple(p.rest?.wave, 5) && tuple(p.rest?.mic, 5) && tuple(sockets?.support, 2) &&
+      same(sockets.mic?.grip, [289, -35]) && sockets.mic.size === 0.68 &&
+      same(p.poses?.L, ["wave", "idle", "cheer", "thumbsup", "finger_heart", "mini_heart"]) &&
+      same(p.poses?.R, ["mic", "idle", "cheer", "thumbsup", "wave", "chopsticks"]) &&
+      same(p.poses?.both, ["heart", "heart_hollow", "heart_glow", "onigiri"]) &&
+      p.props && typeof p.props === "object" && !Array.isArray(p.props) && Object.keys(p.props).length === 11 &&
+      Array.isArray(p.decorations) && p.decorations.length === 4 &&
+      Array.isArray(p.drawOrder) && same(p.drawOrder.filter(k => ["palm", "held", "fingers"].includes(k)),
+        ["palm", "held", "fingers"]));
+    const extents = book.atlases.map(() => []);
+    let pixels = 0;
+    for (const [i, plate] of book.atlases.entries()) {
+      const name = "plate-" + i + ".png";
+      valid(plate.name === name && fingerprint(plate.sha256) && fingerprint(plate.rgba) &&
+        integer(plate.width, 1, 4096) && integer(plate.height, 1, 4096));
+      const area = plate.width * plate.height;
+      pixels += area;
+      valid(pixels <= 30000000);
+      const bytes = read(name, Math.min(24000000, area * 5 + 4096));
+      valid(bytes.length > 57 && sha(bytes) === plate.sha256 &&
+        bytes.subarray(0, 16).toString("hex") === "89504e470d0a1a0a0000000d49484452" &&
+        bytes.readUInt32BE(16) === plate.width && bytes.readUInt32BE(20) === plate.height &&
+        bytes.subarray(-12).toString("hex") === "0000000049454e44ae426082");
+    }
+    for (const [id, sprite] of Object.entries(book.sprites)) {
+      valid(/^[a-zA-Z][a-zA-Z0-9_]{0,60}$/.test(id) && integer(sprite.atlas, 0, book.atlases.length - 1) &&
+        [sprite.x,sprite.y,sprite.w,sprite.h].every(v => Number.isFinite(v) && Math.abs(v) <= 4096) &&
+        sprite.w > 0 && sprite.h > 0 && Array.isArray(sprite.uv) && sprite.uv.length === 4);
+      const [x,y,w,h] = sprite.uv;
+      const plate = book.atlases[sprite.atlas];
+      valid(integer(x,16,plate.width) && integer(y,16,plate.height) &&
+        integer(w,1,plate.width-x-16) && integer(h,1,plate.height-y-16) &&
+        fingerprint(sprite.rgba) && tuple(sprite.alpha, 6));
+      const [u, v, r, t, covered, partial] = sprite.alpha;
+      valid(integer(u,0,w-1) && integer(v,0,h-1) && integer(r,u+1,w) && integer(t,v+1,h) &&
+        integer(covered,1,(r-u)*(t-v)) && integer(partial,0,covered));
+      if (sprite.crop !== undefined) {
+        valid(tuple(sprite.crop, 4));
+        const [left, top, width, height] = sprite.crop;
+        valid(integer(width,1,4096) && integer(height,1,4096) &&
+          integer(left,0,width-w) && integer(top,0,height-h));
+      }
+      const rects = extents[sprite.atlas];
+      for (const [left, top, right, bottom] of rects) {
+        valid(x + w + 32 <= left || y + h + 32 <= top || x >= right + 32 || y >= bottom + 32);
+      }
+      rects.push([x, y, x + w, y + h]);
+    }
+    // Directional sleeve lighting shares silhouettes and crop coordinates.
+    for (const key of ["foreL", "foreR", "crownL", "crownR"]) {
+      const base = book.sprites[key];
+      for (const state of key.endsWith("R") ? ["Down", "Up", "Grip"] : ["Down", "Up"]) {
+        const alt = book.sprites[key + state];
+        valid(alt.atlas === base.atlas && same(alt.uv.slice(2),base.uv.slice(2)) && same(alt.alpha,base.alpha) &&
+          ["x","y","w","h"].every(k => alt[k] === base[k]));
+      }
+    }
+    return { version: book.version, revision: book.revision, sha256: sha(manifest),
+      plates: book.atlases.length, sprites: Object.keys(book.sprites).length };
+  } catch {
+    log("warning", { reason: "Studio painted package invalid or incomplete. Keep classic 2D available." });
+    return { fallback: true };
+  }
+}
+
 function studioInfo(c) {
   const file = name => path.join(c.studioDir, name);
   check(regular(file("package.json")) && regular(file("config/vite.config.ts")) &&
@@ -584,8 +716,9 @@ function studioInfo(c) {
   const viteCacheName = "vite-" + vite.version + "-" + lockSha;
   const armature = companionInfo(rig, file("public/" + RIG));
   const volume = volumeInfo(file("public/" + RIG));
+  const painted = paintedInfo(file("public/" + RIG));
   return { version: pkg.version, vite: vite.version, lockSha, viteCacheName, rig: rig.version, sha256: sha(bytes),
-    ...(armature && { armature }), ...(volume && { volume }) };
+    ...(armature && { armature }), ...(volume && { volume }), ...(painted && { painted }) };
 }
 
 function readPracticeVideo(file) {
@@ -1224,7 +1357,7 @@ function formatErrorReason(err) {
 }
 
 module.exports = { VITE, leaseBuild, pruneShowDist, BUILD_OWNER_MARKER, BUILDS,
-  verifyData, studioInfo, service, SERVICE_STARTUP_TIMEOUT_MS,
+  verifyData, studioInfo, service, SERVICE_STARTUP_TIMEOUT_MS, PAINTED_SPRITES,
   verifyMirror, buildChildEnv, buildStudioEnv, closeChildren, startDependencies,
   formatErrorReason };
 

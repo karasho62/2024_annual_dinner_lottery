@@ -873,6 +873,13 @@ button {
   transform: translate3d(-1vw, 5.8vh, 0) scale(var(--projection-scale, .62));
 }
 
+/* The illustrated host includes its own sole shadow. Keep the whole shadow
+   inside the screen instead of letting the old standby crop cut it off. */
+.avatar-stage-slot[data-appearance="painted"][data-slot="standby"],
+.avatar-stage-slot[data-appearance="painted"][data-slot="roof-hype"] {
+  transform: translate3d(-1vw, -1.2vh, 0) scale(var(--projection-scale, .62));
+}
+
 .avatar-stage-slot[data-slot="reveal-single-side"],
 .avatar-stage-slot[data-slot="award-cover-side"],
 .avatar-stage-slot[data-slot="corner-right"] {

@@ -1,0 +1,18 @@
+{
+  "files": {
+    "src/engine/painted/painter.ts": "3609525e89d475980d792f19fae9624214b43b4e0a03f17091c5b577f80aee21",
+    "src/engine/painted/book.ts": "9e64d44eee29c282790fdae81fad3dd7dd599f436a22f4bf945b7760de0f23de",
+    "src/engine/painted/face.ts": "f9e26d29a0c9d0646034b0e1299bab1293e4be13aabf7ef5197468f3ff24ae89",
+    "src/engine/armTracking.ts": "4a4b87088ada19a6e43a423a410a323bd5e433f42f4e738b83ff8f504f3bce85",
+    "src/engine/painted/motion.ts": "f71d2ed117817fa8f88fe0f5a4fdc821f47d501747c4f860af54679896eaa7e7",
+    "src/engine/painted/objects.ts": "30d0579f7c7f2a3f8e36ed0e0fec066e44343b489a6013cb844ae0f28df6b6bd",
+    "src/engine/painted/salute.ts": "69075ef4c9f9580901612352939a35fd29667fd75493b5e21b29a3ba8c58e2e4",
+    "src/engine/painted/scene.ts": "d1cc79c71d942a512362eecb59b9d657b21936f25a1db7d3e4351f0933e18778",
+    "src/engine/poseIntent.ts": "f18e403170fe9bf602a1d2739140dfb87672343efcc59776594a9046c288d03f",
+    "src/types/live2d.ts": "a1e984ba3035bdb70da02c5dd52a88519c92aa374a2ff4e10d83a92027213e08"
+  },
+  "performance": "e662120efdf5d6434dbfca4b3735fd2150057721acc3156b165711d94b43e8a0",
+  "release": "6aeaccb81a9356bbe369fd8a9e97fb0bcf9fc62b9fe5954127edce0cc38f36ab",
+  "output": "7cf959d6f1a104a5dffc6dc07e0a8da04e80a0c8cd269216e250862475477383",
+  "bytes": 25405944
+}

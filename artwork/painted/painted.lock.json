@@ -1,0 +1,289 @@
+{
+  "revision": "6aeaccb81a9356bbe369fd8a9e97fb0bcf9fc62b9fe5954127edce0cc38f36ab",
+  "inputs": {
+    "audit.mjs": {
+      "bytes": 5360,
+      "sha256": "2a5b4284bb85c736a8d713e0ad5e80a3a4ebf2b00b95df04108a6741c637886e"
+    },
+    "build.mjs": {
+      "bytes": 8113,
+      "sha256": "1249bf3e9c5727e0abb51141831db8b1eeaa7368d1ba1fc1f1a4c7dad4bebf6f"
+    },
+    "ensemble.mjs": {
+      "bytes": 4677,
+      "sha256": "669bdac6a3742e1e099e94bcf555521af1331934047bab209746014e548405b6"
+    },
+    "face/body.mjs": {
+      "bytes": 5754,
+      "sha256": "b0d8a70800035b78d4e75edcd787dc6d7c857f7bcf5a9faac4d0953d82a49c23"
+    },
+    "face/build.mjs": {
+      "bytes": 1405,
+      "sha256": "cce6b29084abe1e29d0d4c49534c5e87d215c4fcd9474d7811082c44a9145d9c"
+    },
+    "face/crown.mjs": {
+      "bytes": 7843,
+      "sha256": "911320950a29c8dddff009985c3315fb056f5e5dae117e165043d57732ab3eea"
+    },
+    "face/features.mjs": {
+      "bytes": 9467,
+      "sha256": "c9e16fb8a263dbd228ae12c018316e1931862ba91dc90b1f30f3ae455072ac4c"
+    },
+    "face/workshop.mjs": {
+      "bytes": 3466,
+      "sha256": "ddb5e8ff8b8cae68d8acec778943baee2531785eca453b28761271fb76e65137"
+    },
+    "generated/clean-rice.png": {
+      "bytes": 1586340,
+      "sha256": "5a85afac1fbb4bb6fe70be1a44cbf62837f7796e38c832560d34b17f59b9c5e4"
+    },
+    "generated/clean-rice.txt": {
+      "bytes": 1035,
+      "sha256": "bc9a4b929ec8e1fbfa72bd8edc11f9ffb6e2e518c6da2921c37844cb36a5a062"
+    },
+    "generated/curl.png": {
+      "bytes": 951356,
+      "sha256": "489ae5d7f4643b60be650b6e6be44c264482ffdd7d7c599cce173a0176fe68e0"
+    },
+    "generated/curl.txt": {
+      "bytes": 2026,
+      "sha256": "11250104b84844b6521de46988084cad13ef84effc3cd24f82c55bbdfd4daef7"
+    },
+    "generated/dawn.png": {
+      "bytes": 795965,
+      "sha256": "caf6fb4220ccacc358c7dedde32436715e4d49f160dfc4cfa6913f51ee790c70"
+    },
+    "generated/dawn.txt": {
+      "bytes": 2172,
+      "sha256": "8c1c4dda7fb3117ab1b177e3dab6d4fbfb62eafc1b3c3e1ecdccec5d3076b5f0"
+    },
+    "generated/dish.png": {
+      "bytes": 793844,
+      "sha256": "513743613d30a3f8f4105e9ae105075931ca0e34610a38ebdbca5a4f64dd04b3"
+    },
+    "generated/dish.txt": {
+      "bytes": 1684,
+      "sha256": "24a60badc68cf45cecbccc93cda5746b7f998831fac1efd2f247aeb0548a1dc6"
+    },
+    "generated/inbetweens.png": {
+      "bytes": 979592,
+      "sha256": "cc8c687bad1005266343fb7cee42ea1cee41bb5f0f529e720c832512257c36b3"
+    },
+    "generated/inbetweens.txt": {
+      "bytes": 1705,
+      "sha256": "a32a96b0a4c9544a23d45e5ba9c59f971c5ea736f898783e9dc36b295d67a230"
+    },
+    "generated/palm.png": {
+      "bytes": 794346,
+      "sha256": "ebc6f5f3e1d2731968bbb874f137b793a8bd658d98564409b3e2434de0f43bbb"
+    },
+    "generated/palm.txt": {
+      "bytes": 1772,
+      "sha256": "53342e0c1e156c3626681b1d9a57fd4bcd1cdfe25e6d2fd0bb770a59544e217a"
+    },
+    "generated/petal.png": {
+      "bytes": 756430,
+      "sha256": "aa1d81967b6a5412df511c16c455bcadb4d7a40a3e165a536018e28858c7d0e7"
+    },
+    "generated/petal.txt": {
+      "bytes": 2106,
+      "sha256": "d2daee295f23e0478fa1efe1c2505954be3d2f85e23e23aa40f13cffc47113b1"
+    },
+    "generated/pinch.png": {
+      "bytes": 2261345,
+      "sha256": "bc3aab72dbd34404e86e18ad50afd8683232e9c264f45e1d07f5a3a85356eaf0"
+    },
+    "generated/pinch.txt": {
+      "bytes": 2516,
+      "sha256": "27516215cde33ed721ac76ff11576648489e2d4a3ba8673eca42d0ad3eb1899e"
+    },
+    "generated/pinchD.png": {
+      "bytes": 1044641,
+      "sha256": "63ef5e5447a264bb6fa31f1dc553fe0a5a5d8710e6790bbea34865dbafda946f"
+    },
+    "generated/pinchD.txt": {
+      "bytes": 4145,
+      "sha256": "5825e217f746c2bf359a769fe35a2353e500c3982f57361a38ce83a10051bee1"
+    },
+    "generated/receive.png": {
+      "bytes": 667683,
+      "sha256": "55bbc6a03746320d0a08350d0c8330334fefdcc0ab36d5d86786be41df1b58b2"
+    },
+    "generated/receive.txt": {
+      "bytes": 1797,
+      "sha256": "d180b54d51bebd4cf37f7460ee821d605e046b09ea83c3094d00ed7aa3e76836"
+    },
+    "generated/rise.png": {
+      "bytes": 727466,
+      "sha256": "389ce81e581fcb95f648ad0280229b871cd2471fc511ed129032d5b9d32cc53f"
+    },
+    "generated/rise.txt": {
+      "bytes": 1989,
+      "sha256": "2aa39bb3b31e8459610380b1d1abd0ca840c76bb1d0554a93b8e8db7d235e037"
+    },
+    "generated/roll.png": {
+      "bytes": 933924,
+      "sha256": "c6be6ee91ed0cb6ef73352b744f31c386f6854018f0a24c35cda60479fbc11ef"
+    },
+    "generated/roll.txt": {
+      "bytes": 2603,
+      "sha256": "680bced55134cb30cd746489203d1c8c7f7f1836aafdd3547de5beb868983161"
+    },
+    "generated/softGrip.png": {
+      "bytes": 794378,
+      "sha256": "27539734ba8a65385df8164aa287e0d992d1385673ae241dbacc2940ddc84e9a"
+    },
+    "generated/softGrip.txt": {
+      "bytes": 2044,
+      "sha256": "38027bfede4c38cc3bfd4001beb69bfcdb01bd0e6cc40410e3b62dfe3428755a"
+    },
+    "generated/spread.png": {
+      "bytes": 775773,
+      "sha256": "69472ae80e25219f5c0b2e1a8d7dd54a827ae743005e3f13a8288fa3e9e09fbd"
+    },
+    "generated/spread.txt": {
+      "bytes": 2122,
+      "sha256": "e4e990395f017dc51873f286b6560044669e2118942a233ed8badea07520aae8"
+    },
+    "generated/tray.png": {
+      "bytes": 788138,
+      "sha256": "6a2ec3b1776b490eaeb864fb0ce0e298dc3d02ce9bd3832ed764da4629a61462"
+    },
+    "generated/tray.txt": {
+      "bytes": 1789,
+      "sha256": "2992427e01187a4c43e56bf270da3f18fe4107c6a2a16a94ff2179d1737101f9"
+    },
+    "package-lock.json": {
+      "bytes": 8447,
+      "sha256": "79deb9e8cd554230b3255f664e6004ad3ddfb28eb52fe18c836287aab216e8dd"
+    },
+    "package.json": {
+      "bytes": 339,
+      "sha256": "45352d41731862a3c61e69c7d5d78fa364b6519ff8f82b0f2a991b11725d6443"
+    },
+    "panels.mjs": {
+      "bytes": 2749,
+      "sha256": "78a5d8606d33b21e3710952d6c0466b5936def67c88592add98a803dd3892b70"
+    },
+    "plates/10a_props_lottery_cheer.png": {
+      "bytes": 6606806,
+      "sha256": "f367b4dd536e18d62ade2ef8f8b408bfe6815c63e550371fe2fa5fbad1d84bb2"
+    },
+    "plates/10b_props_ganbatte_feast.png": {
+      "bytes": 9272888,
+      "sha256": "ed23dffd45e67e2a3e47c3728db973c56f226f2e05690d2bdb810ab1bbbcad19"
+    },
+    "plates/10c_props_full_party.png": {
+      "bytes": 6160933,
+      "sha256": "b033343434c8b82a90e540ab7fa0e52b71c5dcfe3e5a6c4ef7ea24d3f8cf4273"
+    },
+    "plates/10d_props_split_extras.png": {
+      "bytes": 7093196,
+      "sha256": "99a5b67a2f47dd4d1a7207883877ca0060860f400d34efcce55bb1613fa44ada"
+    },
+    "profile.json": {
+      "bytes": 5572,
+      "sha256": "f0bc93b937184c01fa08f279bfc89bdd362b0338019ca882973f43ae36e80cf7"
+    },
+    "props.mjs": {
+      "bytes": 9362,
+      "sha256": "aba9d7004f877b2c23f6b0c333152ce411c10d3e5e72471101790ed099c46028"
+    },
+    "references/00-original.jpeg": {
+      "bytes": 1591198,
+      "sha256": "84718726c7bc34773aba43d7ef5bd7080cf0c8b7805d464279eb5feae7327273"
+    },
+    "references/01-neutral-front.png": {
+      "bytes": 1706410,
+      "sha256": "fb7f04fc1a7899ebf7d6faadcf6825769f2e148d24538255fb845baf37a80ce3"
+    },
+    "references/02-turnaround.png": {
+      "bytes": 1607947,
+      "sha256": "29f8c6a675d1b0c55271e3f5c4bf23f6a37dc62b1d60d7f007c82fd0cf497da8"
+    },
+    "references/03-glove.png": {
+      "bytes": 1729571,
+      "sha256": "3246cc1079ef635384df5ed1ade5d5fcf421488480343fcce89788498ff9d845"
+    },
+    "references/04-mc-wave.png": {
+      "bytes": 1576171,
+      "sha256": "df4a8418e92b4d44b03c2a4f94f0f740837df862c338f4f57bad2a4fedfe5cfc"
+    },
+    "references/05-bind-a.png": {
+      "bytes": 1596112,
+      "sha256": "be7e20c52e40d78d0a9361fed5d65ed885efeb18e248a414532e193caf99bd56"
+    },
+    "references/06-three-quarter.png": {
+      "bytes": 1634067,
+      "sha256": "bd6dce165c8dd768fc252b92ed94c247b03ff11afdcad7bb92674bc8672263ff"
+    },
+    "references/07-sleeve-heart.png": {
+      "bytes": 2863085,
+      "sha256": "57d69c9a4562d17d41554eeb39d92c1c0697029ec586b46311d4d66d4102feb2"
+    },
+    "references/08-hat-sneaker.png": {
+      "bytes": 1929076,
+      "sha256": "f38c90abaf028a2bee892356cf10cc57837125177265e7874cda573c344c5c00"
+    },
+    "references/09-hat-off.png": {
+      "bytes": 1649817,
+      "sha256": "2b924f8a65a6efd4ef48305bcffc22f712f614582ff5dea289c573c4bebb249a"
+    },
+    "references/10-face.png": {
+      "bytes": 2124273,
+      "sha256": "91910cf86b4fdde14829cf67619c805f8bc2f3d9465a755da620a6f76d3475b6"
+    },
+    "references/11-grip.png": {
+      "bytes": 2917329,
+      "sha256": "6f8deef184abdfb0e3482197e0c2ffc4db7514bba17a4faba53a16c19fda0702"
+    },
+    "references/prompts.json": {
+      "bytes": 31331,
+      "sha256": "173e5b2d5e2b3f8a71c2cd594beb1f45d3db20fd7f77253b0203398f4b238153"
+    },
+    "refine.mjs": {
+      "bytes": 8710,
+      "sha256": "0bb1b1c5cc08cddac154d4d202d787fabc877d9bbe85d29eb0ff24ad9391793c"
+    },
+    "registered/armature.png": {
+      "bytes": 3138342,
+      "sha256": "be22185c520b1b8d158dd8caf92f5cd8d5d803aea453fa0a1fbb186c88ccdc66"
+    },
+    "registered/register.json": {
+      "bytes": 9290,
+      "sha256": "533be2ec1a49f13a0d8ededf307cdb30169880a2e44688a03351f4972b4ac4e6"
+    },
+    "registered/trim/prop_floating_hearts_notes.png": {
+      "bytes": 25008,
+      "sha256": "31f4be21ceba385daf2995190ef27a8bdacf86de504e00c94972f726ae28cc5e"
+    },
+    "registered/trim/prop_headband_ganbatte.png": {
+      "bytes": 35917,
+      "sha256": "4095b5c8c9a364a595b3f6758a67f391550596ac018cf4a8656e6e4fbd739a07"
+    },
+    "registered/trim/prop_party_shades.png": {
+      "bytes": 38903,
+      "sha256": "ae365a93ecec29b49756782bb94e4c3348e31eaea64a70007cf72f4388744898"
+    },
+    "registered/trim/prop_void_sweat.png": {
+      "bytes": 8365,
+      "sha256": "0d0440188f3c91358c967c626764cd2db9dadf12884d16e1a3913ccde598b2d6"
+    },
+    "shade.mjs": {
+      "bytes": 2185,
+      "sha256": "bddd72f0f00b24ca107fa2fb432d557e63766cc157f19e5287528123c8c2388e"
+    },
+    "stitch.mjs": {
+      "bytes": 4681,
+      "sha256": "64ad99d86f76c38766cb173fc3bd3524ccbb94ef4e84e7f07e15697f24d40411"
+    },
+    "tailor.mjs": {
+      "bytes": 13866,
+      "sha256": "cd8b64833cd6f16a63de26389f5c40aa3585cb250c8d332135c353180596a353"
+    },
+    "welt.mjs": {
+      "bytes": 6543,
+      "sha256": "5a9ca80e163cbebc08128896d10c711f54e12b96d5cc6deea482bb69b801d1bc"
+    }
+  }
+}
