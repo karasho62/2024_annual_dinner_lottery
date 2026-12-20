@@ -25,12 +25,29 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_manifest.json")
 V21_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v21_manifest.json")
 V22_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v22_manifest.json")
+V23_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v23_manifest.json")
 PROFILES = {
     "v2": SOURCE_PROFILE,
     "v2.1": V21_PROFILE,
     "v2.2": V22_PROFILE,
+    "v2.3": V23_PROFILE,
 }
+ARM_OVERRIDE_PROFILES = ("v2.2", "v2.3")
 DEFAULT_V22_ARMS_REL = pathlib.Path("artifacts/arm-repaint-v22/final")
+DEFAULT_V23_ARMS_REL = pathlib.Path("artifacts/arm-repaint-v23/final")
+V23_REACH_ENVELOPES = {
+    "wave": (139.0, 161.0),
+    "thumbsup": (117.0, 139.0),
+    "cheer": (127.0, 149.0),
+    "idle": (178.0, 200.0),
+    "finger_heart": (128.0, 150.0),
+    "mini_heart": (128.0, 150.0),
+}
+V23_MINI_HEART_MAX_X2 = 820
+V23_IDLE_MAX_TOP_RUN = 12
+V23_MIN_GRIP_RGB = 150
+V23_MIN_GRIP_ALPHA = 200
+V23_EXPECTED_VERSIONS = {"v2": "2.0.0", "v2.1": "2.1.0", "v2.2": "2.2.0", "v2.3": "2.3.0"}
 V22_PAIR_ARMS = (
     ("wave", "arm_L", "arm_R_wave"),
     ("thumbsup", "arm_L_thumbsup", "arm_R_thumbsup"),
@@ -45,6 +62,38 @@ V22_ALL_ARM_IDS = (
     "arm_both_heart", "arm_both_heart_hollow", "arm_both_heart_glow", "arm_both_onigiri",
 )
 V22_OVERRIDE_IDS = frozenset(V22_ALL_ARM_IDS) - {"arm_R", "arm_both_heart"}
+V23_OVERRIDE_IDS = frozenset(V22_ALL_ARM_IDS) - {"arm_R"}
+V23_PAIRED_BOTH_ARMS = (*V22_PAIRED_BOTH_ARMS, "arm_both_heart")
+V23_LEFT_SINGLE_ARMS = (
+    "arm_L", "arm_L_idle", "arm_L_cheer", "arm_L_thumbsup", "arm_L_finger_heart", "arm_L_mini_heart",
+)
+V23_REAR_SINGLES = (
+    *V23_LEFT_SINGLE_ARMS,
+    "arm_R_idle", "arm_R_cheer", "arm_R_thumbsup", "arm_R_wave",
+)
+V23_EXPECTED_Z_INDEX = {
+    **{pid: 12 if pid in V23_LEFT_SINGLE_ARMS else 13 for pid in V23_REAR_SINGLES},
+    "arm_R": 15,
+    "arm_R_chopsticks": 16,
+    "arm_both_heart": 17,
+    "arm_both_heart_hollow": 18,
+    "arm_both_heart_glow": 18,
+    "arm_both_onigiri": 19,
+}
+V23_BADGE_BOX = (538, 618, 602, 649)  # inclusive, informational only
+V23_HOLLOW_ARMS = ("arm_both_heart_hollow", "arm_both_onigiri")
+V23_MAX_SEMI_ALPHA_FRAC = 0.08
+V23_MIN_SOCKET_PX = 30
+V23_PAIRED_MIN_CUFF_PX = 20
+V23_PAIRED_MIN_PALM_PX = 3200
+V23_PAIRED_MAX_PALM_PX = 9000
+V23_PAIRED_MAX_PALM_H = 150
+V23_COLLAR_MAX_RICE_INTRUSION_PX = 0
+V23_COLLAR_MAX_FLAT_TOP_RUN_PX = 24
+
+
+def _expected_override_ids(profile: str) -> frozenset[str]:
+    return V23_OVERRIDE_IDS if profile == "v2.3" else V22_OVERRIDE_IDS
 PACK_REL = pathlib.Path("public/characters/onigiri_mc")
 DESCRIPTOR_REL = pathlib.Path("src/characters/onigiri_mc/pack.json")
 PART_PAD = 6
@@ -681,8 +730,9 @@ def fit_prop_to_max(im: Image.Image, max_w: int, max_h: int) -> Image.Image:
 def build_layers(sources: dict[str, pathlib.Path], output: pathlib.Path, qa: bool, profile_name: str = "v2",
                  *, arm_overrides: dict[str, tuple[pathlib.Path, dict]] | None = None) -> dict:
     is_v21 = profile_name == "v2.1"
-    if profile_name == "v2.2" and (not arm_overrides or arm_overrides.keys() != V22_OVERRIDE_IDS):
-        raise ValueError("Expected all 14 v2.2 arm overrides")
+    expected_ids = _expected_override_ids(profile_name)
+    if profile_name in ARM_OVERRIDE_PROFILES and (not arm_overrides or arm_overrides.keys() != expected_ids):
+        raise ValueError(f"Expected all {len(expected_ids)} {profile_name} arm overrides")
     public_dir = output / PACK_REL
     parts_dir = public_dir / "parts"
     descriptor = output / DESCRIPTOR_REL
@@ -758,8 +808,8 @@ def build_layers(sources: dict[str, pathlib.Path], output: pathlib.Path, qa: boo
         grip_anchor: tuple[float, float] | None = None,
         pad: int = PART_PAD,
     ):
-        # Substitute at export so pose ordering, z-index and the original prop landmarks stay intact.
-        if profile_name == "v2.2" and part_id in V22_OVERRIDE_IDS:
+        # Substitute at export so pose ordering, validated v2.3 z-index and prop landmarks stay intact.
+        if profile_name in ARM_OVERRIDE_PROFILES and part_id in expected_ids:
             path, meta = arm_overrides[part_id]
             bounds = meta["bounds"]
             size, pixels = _read_arm_override(path, meta)
@@ -767,6 +817,11 @@ def build_layers(sources: dict[str, pathlib.Path], output: pathlib.Path, qa: boo
             dest_x, dest_y = bounds["x"], bounds["y"]
             pivot = tuple(meta["pivot"])
             grip_anchor = tuple(meta["gripAnchor"]) if "gripAnchor" in meta else None
+            if profile_name == "v2.3" and "zIndex" in meta:
+                z_override = _require_int(meta["zIndex"], f"{part_id}.zIndex", min_value=0)
+                if z_override != V23_EXPECTED_Z_INDEX[part_id]:
+                    raise ValueError(f"{part_id} zIndex {z_override} != expected {V23_EXPECTED_Z_INDEX[part_id]}")
+                z_index = z_override
             pad = 0
         entry, padded, pos = save_padded_part(
             parts_dir, part_img, part_id, name, name_zh, group, z_index,
@@ -1255,7 +1310,7 @@ def build_layers(sources: dict[str, pathlib.Path], output: pathlib.Path, qa: boo
     rig_manifest = {
         "schema": 2,
         "modelName": "hyakunousha-onigiri-mc-3d-v2",
-        "version": {"v2": "2.0.0", "v2.1": "2.1.0", "v2.2": "2.2.0"}[profile_name],
+        "version": V23_EXPECTED_VERSIONS[profile_name],
         "canvasWidth": CANVAS_W,
         "canvasHeight": CANVAS_H,
         "headPivot": [round(float(dst_center_x), 1), round(float(dst_collar_y + 10), 1)],
@@ -1529,6 +1584,7 @@ def _check_grip(point, bounds, name):
     x, y = bounds["x"], bounds["y"]
     if not (x < gx < x + bounds["w"] and y < gy < y + bounds["h"]):
         raise ValueError(f"{name}.gripAnchor must be strictly inside bounds")
+    return gx, gy
 
 
 def _read_arm_override(path: pathlib.Path, meta: dict) -> tuple[tuple[int, int], bytes]:
@@ -1540,10 +1596,13 @@ def _read_arm_override(path: pathlib.Path, meta: dict) -> tuple[tuple[int, int],
     return size, pixels
 
 
-def arm_override_files(root: pathlib.Path, expected: dict[str, dict]) -> dict[str, tuple[pathlib.Path, dict]]:
+def arm_override_files(root: pathlib.Path, expected: dict[str, dict], *,
+                       profile: str = "v2.2") -> dict[str, tuple[pathlib.Path, dict]]:
     root = _require_local_path(root, "arm overrides root").resolve(strict=True)
-    if not isinstance(expected, dict) or len(expected) != 14:
-        raise ValueError("Expected exactly 14 arm overrides")
+    expected_ids = _expected_override_ids(profile)
+    expected_count = len(expected_ids)
+    if not isinstance(expected, dict) or expected.keys() != expected_ids:
+        raise ValueError(f"Expected all {expected_count} {profile} arm overrides")
     found = {}
     problems = []
     for pid, meta in expected.items():
@@ -1559,6 +1618,10 @@ def arm_override_files(root: pathlib.Path, expected: dict[str, dict]) -> dict[st
             for axis in ("x", "y"):
                 _require_int(bounds.get(axis), f"{pid}.{axis}")
             _require_point(meta.get("pivot"), f"{pid}.pivot")
+            if profile == "v2.3":
+                z_val = _require_int(meta.get("zIndex"), f"{pid}.zIndex", min_value=0)
+                if z_val != V23_EXPECTED_Z_INDEX[pid]:
+                    raise ValueError(f"zIndex {z_val} != {V23_EXPECTED_Z_INDEX[pid]}")
             if "gripAnchor" in meta:
                 _check_grip(meta["gripAnchor"], bounds, pid)
             sha = meta.get("rgbaSha256")
@@ -1601,7 +1664,7 @@ def validate_rig_invariants(rig_manifest: dict, pack_json: dict, *, profile: str
         if "clipBy" in part:
             require_id(part["clipBy"])
         if "gripAnchor" in part:
-            if profile == "v2.2":
+            if profile in ARM_OVERRIDE_PROFILES:
                 _check_grip(part["gripAnchor"], bounds, name)
             else:
                 _canvas_point(part["gripAnchor"], f"{name}.gripAnchor")
@@ -1628,7 +1691,7 @@ def validate_rig_invariants(rig_manifest: dict, pack_json: dict, *, profile: str
     pairs = [("eye_R_sclera", "eye_L_sclera"), ("brow_R", "brow_L"),
              ("shoe_R", "shoe_L"), ("blush_R", "blush_L"),
              ("arm_R_cheer", "arm_L_cheer"), ("arm_R_idle", "arm_L_idle")]
-    if profile == "v2.2":
+    if profile in ARM_OVERRIDE_PROFILES:
         pairs.extend([("arm_R_wave", "arm_L"), ("arm_R_thumbsup", "arm_L_thumbsup")])
     for right, left in pairs:
         r, l = box(right), box(left)
@@ -1661,17 +1724,41 @@ def validate_rig_invariants(rig_manifest: dict, pack_json: dict, *, profile: str
             gx, gy = _require_point(parts[name].get("gripAnchor"), f"{name}.gripAnchor")
             if not (b["x"] <= gx <= b["x"] + b["w"] and b["y"] <= gy <= b["y"] + b["h"]):
                 raise ValueError(f"{name}.gripAnchor outside bounds")
-    elif profile == "v2.2":
-        if rig_manifest.get("version") != "2.2.0" or PART_PAD != 6:
-            raise ValueError("Unexpected v2.2 version or padding")
+    elif profile in ARM_OVERRIDE_PROFILES:
+        expected_ver = V23_EXPECTED_VERSIONS[profile]
+        if rig_manifest.get("version") != expected_ver or PART_PAD != 6:
+            raise ValueError(f"Unexpected {profile} version or padding")
         for name in V22_GRIP_ARM_IDS:
             if "gripAnchor" not in parts[require_id(name)]:
                 raise ValueError(f"Missing {name}.gripAnchor")
-        right = box("arm_R_idle")
-        if box("arm_L_idle")["x"] > 600 or right["x"] + right["w"] < 265:
-            raise ValueError("Idle shoulder caps must tuck behind the body")
+        if profile == "v2.2":
+            right = box("arm_R_idle")
+            if box("arm_L_idle")["x"] > 600 or right["x"] + right["w"] < 265:
+                raise ValueError("Idle shoulder caps must tuck behind the body")
+        if profile == "v2.3":
+            fb_z = parts["face_base"]["zIndex"]
+            for name in V22_ALL_ARM_IDS:
+                b = box(name)
+                if not (0 <= b["x"] <= CANVAS_W - b["w"] and 0 <= b["y"] <= CANVAS_H - b["h"]):
+                    raise ValueError(f"{name} outside 864x1152 canvas: {b}")
+                actual_z = parts[name].get("zIndex")
+                expected_z = V23_EXPECTED_Z_INDEX[name]
+                if actual_z != expected_z:
+                    raise ValueError(f"{name} zIndex={actual_z} != expected {expected_z}")
+                if fb_z != 14 or (actual_z < fb_z) != (name in V23_REAR_SINGLES):
+                    raise ValueError(f"{name} invalid depth relative to face_base zIndex={fb_z}")
+                if name.endswith("_idle") and b["h"] >= 219:
+                    raise ValueError(f"{name} padded height must be < 219")
+            if parts["arm_both_heart"]["pivot"] != [432.2, 612.1]:
+                raise ValueError("GOLD arm_both_heart pivot must remain [432.2, 612.1]")
+            for name in V22_PAIRED_BOTH_ARMS:
+                if parts[name]["pivot"] != [432.2, 617.1]:
+                    raise ValueError(f"{name} pivot must remain [432.2, 617.1]")
+            mh = box("arm_L_mini_heart")
+            if mh["x"] + mh["w"] > V23_MINI_HEART_MAX_X2:
+                raise ValueError(f"arm_L_mini_heart exceeds x2<={V23_MINI_HEART_MAX_X2}: {mh['x'] + mh['w']}")
 
-    if profile in ("v2.1", "v2.2"):
+    if profile in ("v2.1", *ARM_OVERRIDE_PROFILES):
         if max(box("arm_L_idle")["h"], box("arm_R_idle")["h"]) >= 220:
             raise ValueError("Idle arms are not normalized")
         if abs(box("arm_L_cheer")["h"] - box("arm_R_cheer")["h"]) > 2:
@@ -1736,6 +1823,448 @@ def validate_v22_arm_assets(root: pathlib.Path, rig_manifest: dict, *, max_pair_
                 raise ValueError(f"{name} {key} {diff}px exceeds {max_pair_reach_diff}px")
             pairs[name][key] = diff
     return {"pairSymmetry": pairs, "pairedBothSymmetry": both, "greenLeakPx": leaks}
+
+
+def _count_major_components(mask: np.ndarray, min_px: int = 100) -> int:
+    h, w = mask.shape
+    seen = np.zeros((h, w), dtype=bool)
+    ys, xs = np.nonzero(mask)
+    major = 0
+    for y0, x0 in zip(ys.tolist(), xs.tolist()):
+        if seen[y0, x0]:
+            continue
+        q = deque([(y0, x0)])
+        seen[y0, x0] = True
+        cnt = 0
+        while q:
+            cy, cx = q.popleft()
+            cnt += 1
+            if cy > 0 and mask[cy - 1, cx] and not seen[cy - 1, cx]:
+                seen[cy - 1, cx] = True
+                q.append((cy - 1, cx))
+            if cy + 1 < h and mask[cy + 1, cx] and not seen[cy + 1, cx]:
+                seen[cy + 1, cx] = True
+                q.append((cy + 1, cx))
+            if cx > 0 and mask[cy, cx - 1] and not seen[cy, cx - 1]:
+                seen[cy, cx - 1] = True
+                q.append((cy, cx - 1))
+            if cx + 1 < w and mask[cy, cx + 1] and not seen[cy, cx + 1]:
+                seen[cy, cx + 1] = True
+                q.append((cy, cx + 1))
+        if cnt >= min_px:
+            major += 1
+    return major
+
+
+def _exposed_top_run_px(rgba: np.ndarray, bounds: dict, fb_mask: np.ndarray) -> int:
+    alpha = rgba[:, :, 3] > 24
+    ys, _ = np.nonzero(alpha)
+    if not ys.size:
+        return 0
+    top_y = int(ys.min())
+    best = 0
+    for ly in range(top_y, min(rgba.shape[0], top_y + 3)):
+        cy = bounds["y"] + ly
+        if not (0 <= cy < CANVAS_H):
+            continue
+        run = 0
+        for lx in np.nonzero(alpha[ly])[0]:
+            cx = bounds["x"] + int(lx)
+            if 0 <= cx < CANVAS_W and not fb_mask[cy, cx]:
+                run += 1
+                best = max(best, run)
+            else:
+                run = 0
+    return best
+
+
+def _extract_face_collar_curves(fb_canvas: np.ndarray) -> tuple[dict[int, float], dict[int, float]]:
+    """Extract smoothed curved dark-collar top y(x) on viewer-left (210..315) and viewer-right (549..655)."""
+    alpha = fb_canvas[:, :, 3]
+    luma = (
+        0.299 * fb_canvas[:, :, 0].astype(np.float32)
+        + 0.587 * fb_canvas[:, :, 1].astype(np.float32)
+        + 0.114 * fb_canvas[:, :, 2].astype(np.float32)
+    )
+
+    def scan(xs: range) -> dict[int, float]:
+        raw: dict[int, float] = {}
+        for x in xs:
+            col_a = alpha[520:615, x]
+            col_l = luma[520:615, x]
+            hits = np.nonzero((col_a > 127) & (col_l < 95))[0]
+            if hits.size:
+                raw[x] = float(520 + int(hits[0]))
+        if not raw:
+            return {}
+        keys = sorted(raw)
+        xs_arr = np.array(keys, dtype=np.float64)
+        ys_arr = np.array([raw[k] for k in keys], dtype=np.float64)
+        if len(keys) >= 5:
+            coeffs = np.polyfit(xs_arr, ys_arr, 2)
+            return {x: float(np.polyval(coeffs, x)) for x in range(min(keys), max(keys) + 1)}
+        return {k: raw[k] for k in keys}
+
+    return scan(range(210, 316)), scan(range(549, 656))
+
+
+def _flat_dark_top_run(rgba: np.ndarray, bounds: dict, x_lo: int, x_hi: int) -> int:
+    """Detect contiguous flat horizontal dark-sleeve top edge inside [x_lo, x_hi] (rejects straight cuts)."""
+    a = rgba[:, :, 3] > 80
+    luma = (
+        0.299 * rgba[:, :, 0].astype(np.float32)
+        + 0.587 * rgba[:, :, 1].astype(np.float32)
+        + 0.114 * rgba[:, :, 2].astype(np.float32)
+    )
+    dark = a & (luma < 95)
+    h, w = dark.shape
+    cx0 = max(0, x_lo - bounds["x"])
+    cx1 = min(w, x_hi - bounds["x"] + 1)
+    if cx1 <= cx0:
+        return 0
+    best = 0
+    top_ys = np.full(cx1 - cx0, -1, dtype=np.int32)
+    for i, lx in enumerate(range(cx0, cx1)):
+        col = np.nonzero(dark[:, lx])[0]
+        if col.size:
+            top_ys[i] = int(col[0])
+    run = 0
+    prev = -999
+    for y_val in top_ys:
+        if y_val >= 0 and y_val == prev:
+            run += 1
+        elif y_val >= 0:
+            run = 1
+            prev = y_val
+        else:
+            run = 0
+            prev = -999
+        best = max(best, run)
+    return best
+
+
+def _socket_depths(alpha: np.ndarray, body: np.ndarray, left: bool, rows: range) -> list[int]:
+    """Contiguous solid sleeve from the torso silhouette inward, with no intervening slit."""
+    depths = []
+    for y in rows:
+        inside = np.flatnonzero(body[y] >= 240)
+        if not inside.size:
+            depths.append(0)
+            continue
+        edge = int(inside[-1] if left else inside[0])
+        line = alpha[y, edge::-1] if left else alpha[y, edge:]
+        depths.append(int(np.logical_and.accumulate(line >= 240).sum()))
+    return depths
+
+
+def _transparent_opening(alpha: np.ndarray, pid: str) -> int:
+    """Measure the entire enclosed clear component framing both shirt buttons."""
+    if alpha[645:697, 416:434].any():
+        raise ValueError(f"{pid} opaque pixel in hollow opening")
+    seen = {(425, 655)}
+    queue = deque(seen)
+    while queue:
+        x, y = queue.popleft()
+        if not (345 < x < 520 and 630 < y < 750):
+            raise ValueError(f"{pid} open contour around hollow opening")
+        for point in ((x-1, y), (x+1, y), (x, y-1), (x, y+1)):
+            if point not in seen and alpha[point[1], point[0]] == 0:
+                seen.add(point)
+                queue.append(point)
+    if len(seen) < 3000:
+        raise ValueError(f"{pid} hollow opening too small ({len(seen)}px)")
+    return len(seen)
+
+
+def validate_v23_arm_assets(root: pathlib.Path, rig_manifest: dict, *, max_pair_reach_diff: float = 2.0,
+                            max_paired_both_diff: float = 2.0,
+                            reach_envelopes: dict[str, tuple[float, float]] | None = None,
+                            max_collar_intrusion_px: int = V23_COLLAR_MAX_RICE_INTRUSION_PX,
+                            max_flat_top_run_px: int = V23_COLLAR_MAX_FLAT_TOP_RUN_PX,
+                            min_grip_rgb: int = V23_MIN_GRIP_RGB) -> dict:
+    """Validate rear sockets, foreground silhouettes and genuinely open paired gestures."""
+    base = validate_v22_arm_assets(
+        root, rig_manifest,
+        max_pair_reach_diff=max_pair_reach_diff,
+        max_paired_both_diff=max_paired_both_diff,
+    )
+    envelopes = V23_REACH_ENVELOPES if reach_envelopes is None else reach_envelopes
+    parts = {part["id"]: part for part in rig_manifest["parts"]}
+    sh_l = _require_point(parts["arm_L"].get("pivot"), "arm_L.pivot")
+    sh_r = _require_point(parts["arm_R"].get("pivot"), "arm_R.pivot")
+
+    # Build full-canvas face_base RGBA and curved collar contours
+    fb = parts["face_base"]
+    fb_b = fb["bounds"]
+    fb_size = _dimensions(fb_b, "w", "h", "face_base")
+    _, _, fb_pixels = inspect_png_asset(root / PACK_REL / "parts/face_base.png", "parts/face_base.png", expected_size=fb_size)
+    fb_rgba = np.frombuffer(fb_pixels, dtype=np.uint8).reshape(fb_size[1], fb_size[0], 4)
+    fb_canvas = np.zeros((CANVAS_H, CANVAS_W, 4), dtype=np.uint8)
+    x0, y0 = max(0, fb_b["x"]), max(0, fb_b["y"])
+    x1, y1 = min(CANVAS_W, fb_b["x"] + fb_b["w"]), min(CANVAS_H, fb_b["y"] + fb_b["h"])
+    if x1 > x0 and y1 > y0:
+        fb_canvas[y0:y1, x0:x1] = fb_rgba[y0 - fb_b["y"]:y1 - fb_b["y"], x0 - fb_b["x"]:x1 - fb_b["x"]]
+    fb_rice_mask = (fb_canvas[:, :, 3] > 127) & (fb_canvas[:, :, 0] > 150) & (fb_canvas[:, :, 1] > 140)
+    collar_r, collar_l = _extract_face_collar_curves(fb_canvas)
+
+    pose_map = {
+        "arm_L": "wave", "arm_R_wave": "wave",
+        "arm_L_thumbsup": "thumbsup", "arm_R_thumbsup": "thumbsup",
+        "arm_L_cheer": "cheer", "arm_R_cheer": "cheer",
+        "arm_L_idle": "idle", "arm_R_idle": "idle",
+        "arm_L_finger_heart": "finger_heart",
+        "arm_L_mini_heart": "mini_heart",
+    }
+    connected_check = {pid for _, left, right in V22_PAIR_ARMS for pid in (left, right)}
+    glove_reach: dict[str, float] = {}
+    collar_intrusion: dict[str, int] = {}
+    flat_top_runs: dict[str, int] = {}
+    semi_alpha, sockets, hollow, lapels, badge, blue_leaks, hanging = {}, {}, {}, {}, {}, {}, {}
+    collar = {**collar_r, **collar_l}
+    body_alpha = fb_canvas[:, :, 3]
+    body_r, _, body_b = fb_canvas[:, :, :3].astype(np.int16).transpose(2, 0, 1)
+    gold = (body_r > 95) & (body_r - body_b > 25)
+    lapel = np.zeros_like(gold)
+    for start, end in ((320, 338), (524, 540)):
+        lapel[586:616, start:end] = gold[586:616, start:end]
+    paired_both_sym = dict(base["pairedBothSymmetry"])
+    paired_palm_stats: dict[str, dict] = {}
+    grip_samples: dict[str, list[int]] = {}
+    components: dict[str, int] = {}
+    z_indices: dict[str, int] = {}
+
+    for pid in V22_ALL_ARM_IDS:
+        part = parts[pid]
+        z_val = part.get("zIndex")
+        if z_val != V23_EXPECTED_Z_INDEX[pid]:
+            raise ValueError(f"{pid} zIndex={z_val} != expected {V23_EXPECTED_Z_INDEX[pid]}")
+        z_indices[pid] = int(z_val)
+        b = part["bounds"]
+        if not (0 <= b["x"] <= CANVAS_W - b["w"] and 0 <= b["y"] <= CANVAS_H - b["h"]):
+            raise ValueError(f"{pid} outside 864x1152 canvas: {b}")
+        if pid == "arm_L_mini_heart" and b["x"] + b["w"] > V23_MINI_HEART_MAX_X2:
+            raise ValueError(f"{pid} x2={b['x'] + b['w']} exceeds {V23_MINI_HEART_MAX_X2}")
+        size = _dimensions(b, "w", "h", pid)
+        _, _, pixels = inspect_png_asset(root / PACK_REL / f"parts/{pid}.png", f"parts/{pid}.png", expected_size=size)
+        rgba = np.frombuffer(pixels, dtype=np.uint8).reshape(size[1], size[0], 4)
+
+        alpha = np.zeros_like(body_alpha)
+        alpha[b["y"]:b["y"] + size[1], b["x"]:b["x"] + size[0]] = rgba[:, :, 3]
+        if pid in V23_OVERRIDE_IDS:
+            a = rgba[:, :, 3]
+            visible = a > 0
+            frac = np.count_nonzero((a >= 32) & (a <= 223)) / np.count_nonzero(visible)
+            semi_alpha[pid] = frac
+            if frac >= V23_MAX_SEMI_ALPHA_FRAC:
+                raise ValueError(f"{pid} semi-transparent fraction {frac:.3%} must be below 8%")
+            r, g, blue = rgba[visible, :3].astype(np.int16).T
+            blue_leaks[pid] = int((blue - np.maximum(r, g) > 10).sum())
+            if blue_leaks[pid] or np.any(g - np.maximum(r, blue) > 10):
+                raise ValueError(f"{pid} blue or green chroma leak")
+
+        if pid in pose_map:
+            left = pid in V23_LEFT_SINGLE_ARMS
+            depths = _socket_depths(alpha, body_alpha, left, range(605, 616))
+            sockets[pid] = depths[5]  # y=610, as measured in the GOLD comparison
+            if min(depths) < V23_MIN_SOCKET_PX:
+                raise ValueError(f"{pid} thin opaque socket ({min(depths)}px at shoulder)")
+            if pid.endswith("_idle"):
+                if b["h"] >= 219 or min(_socket_depths(alpha, body_alpha, left, range(630, 671))) == 0:
+                    raise ValueError(f"{pid} idle height or open armpit")
+            px, py = _require_point(part.get("pivot"), f"{pid}.pivot")
+            ys, xs = np.nonzero(rgba[:, :, 3] > 24)
+            rx, ry = b["x"] + xs, b["y"] + ys
+            dists = np.hypot(rx - px, ry - py)
+            r, g, bl = rgba[ys, xs, :3].astype(np.int16).T
+            sat = np.maximum(np.maximum(r, g), bl) - np.minimum(np.minimum(r, g), bl)
+            glove = (r > 180) & (g > 170) & (bl > 160) & (dists > 55) & (sat < 55)
+            if np.any(body_alpha[ry[glove], rx[glove]] > 20):
+                raise ValueError(f"{pid} rear glove buried in face_base")
+            if not glove.any():
+                raise ValueError(f"{pid} missing white glove pixels")
+            gp95 = float(np.percentile(dists[glove], 95))
+            glove_reach[pid] = round(gp95, 2)
+            lo, hi = envelopes[pose_map[pid]]
+            if not (lo <= gp95 <= hi):
+                raise ValueError(f"{pid} gloveP95={gp95:.2f}px outside envelope [{lo}, {hi}]")
+
+        if pid in connected_check:
+            cnt = _count_major_components(rgba[:, :, 3] > 24, min_px=100)
+            components[pid] = cnt
+            if cnt != 1:
+                raise ValueError(f"{pid} has {cnt} disconnected components (expected 1)")
+
+        if pid == "arm_R_chopsticks":
+            # No translucent tail outside the torso in the lower cuff region.
+            outside = (body_alpha < 20) & (alpha > 0) & (alpha < 240)
+            hanging[pid] = int(np.count_nonzero(outside[673:]))
+            if hanging[pid]:
+                raise ValueError(f"{pid} translucent pixels hanging below cuff")
+
+        if pid in V23_OVERRIDE_IDS:
+            dark = (rgba[:, :, 3] > 80) & (rgba[:, :, :3] @ [0.299, 0.587, 0.114] < 95)
+            intrude = 0
+            for cx, cy in collar.items():
+                if pid == "arm_R_chopsticks" and cx >= 295:
+                    continue  # hand and sticks cross the chest
+                lx = cx - b["x"]
+                end = min(b["y"] + size[1], int(np.ceil(cy)))
+                if 0 <= lx < size[0] and end > b["y"]:
+                    intrude += int(np.count_nonzero(
+                        dark[:end-b["y"], lx] & fb_rice_mask[b["y"]:end, cx]))
+            collar_intrusion[pid] = intrude
+            if intrude > max_collar_intrusion_px:
+                raise ValueError(f"{pid} dark-sleeve collar intrusion {intrude}px exceeds {max_collar_intrusion_px}px")
+
+            if pid in V23_PAIRED_BOTH_ARMS:
+                flat_l = _flat_dark_top_run(rgba, b, 210, 300)
+                flat_r = _flat_dark_top_run(rgba, b, 560, 650)
+                flat_top_runs[pid] = max(flat_l, flat_r)
+                if flat_top_runs[pid] > max_flat_top_run_px:
+                    raise ValueError(f"{pid} flat-top collar cut run {flat_top_runs[pid]}px exceeds {max_flat_top_run_px}px")
+            elif pid in V23_REAR_SINGLES:
+                if pid in V23_LEFT_SINGLE_ARMS:
+                    flat_top_runs[pid] = _flat_dark_top_run(rgba, b, 610, 665)
+                else:
+                    flat_top_runs[pid] = _flat_dark_top_run(rgba, b, 200, 255)
+                limit = V23_IDLE_MAX_TOP_RUN if pid.endswith("_idle") else max_flat_top_run_px
+                if flat_top_runs[pid] > limit:
+                    raise ValueError(f"{pid} flat-top shoulder cut run {flat_top_runs[pid]}px exceeds {limit}px")
+
+        if pid in V23_PAIRED_BOTH_ARMS:
+            # Reach symmetry for arm_both_heart (other 3 already checked in validate_v22_arm_assets)
+            if pid == "arm_both_heart":
+                ys_p, xs_p = np.nonzero(rgba[:, :, 3] > 24)
+                rx_p, ry_p = b["x"] + xs_p, b["y"] + ys_p
+                lm = rx_p >= CANVAS_W // 2
+                rm = ~lm
+                if not lm.any() or not rm.any():
+                    raise ValueError(f"{pid} missing one side of chest gesture")
+                dl = np.hypot(rx_p[lm] - sh_l[0], ry_p[lm] - sh_l[1])
+                dr = np.hypot(rx_p[rm] - sh_r[0], ry_p[rm] - sh_r[1])
+                diff = abs(float(np.percentile(dl, 95)) - float(np.percentile(dr, 95)))
+                if diff > max_paired_both_diff:
+                    raise ValueError(f"{pid} reach difference {diff}px exceeds {max_paired_both_diff}px")
+                paired_both_sym[pid] = {"lrDiffPx": diff}
+
+            lapels[pid] = int(np.count_nonzero(alpha[lapel]))
+            if lapels[pid] or np.any(alpha[580:647, 363:493][gold[580:647, 363:493]]):
+                raise ValueError(f"{pid} covers gold lapel or bow tie")
+            if pid in V23_HOLLOW_ARMS:
+                hollow[pid] = _transparent_opening(alpha, pid)
+            x0, y0, x1, y1 = V23_BADGE_BOX
+            area = alpha[y0:y1+1, x0:x1+1]
+            badge[pid] = {"opaquePx": int((area == 255).sum()), "clearPx": int((area == 0).sum()),
+                          "partialPx": int(((area > 0) & (area < 255)).sum()),
+                          "occlusion": float(area.mean() / 255)}
+
+            mid = size[0] // 2
+            a_b = rgba[:, :, 3] > 24
+            rb, gb, bb_ch = rgba[:, :, 0].astype(np.int16), rgba[:, :, 1].astype(np.int16), rgba[:, :, 2].astype(np.int16)
+            sat_b = np.maximum(np.maximum(rb, gb), bb_ch) - np.minimum(np.minimum(rb, gb), bb_ch)
+            sw = a_b & (rb > 180) & (gb > 170) & (bb_ch > 160) & (sat_b < 50)
+            cuff_cand = (
+                a_b & (rb > 88) & (gb > 62) & (bb_ch < 185)
+                & ((rb - bb_ch) > 26) & ((gb - bb_ch) > 12)
+                & ((rb - gb) <= 52) & (rb >= gb - 15)
+                & (~((rb > 110) & ((rb - gb) > 62) & ((rb - bb_ch) > 62)))
+            )
+            paired_palm_stats[pid] = {}
+            for side_lbl, sub_w, sub_c in (("R", sw[:, :mid], cuff_cand[:, :mid]), ("L", sw[:, mid:], cuff_cand[:, mid:])):
+                cuff_px = int(sub_c.sum())
+                if cuff_px < V23_PAIRED_MIN_CUFF_PX:
+                    raise ValueError(f"{pid} missing gold cuff pixels on {side_lbl} side ({cuff_px} < {V23_PAIRED_MIN_CUFF_PX})")
+                sw_area = int(sub_w.sum())
+                if sw_area < V23_PAIRED_MIN_PALM_PX:
+                    raise ValueError(f"{pid} {side_lbl} hand strict white area {sw_area}px below {V23_PAIRED_MIN_PALM_PX}px")
+                if sw_area > V23_PAIRED_MAX_PALM_PX:
+                    raise ValueError(f"{pid} {side_lbl} hand strict white area {sw_area}px exceeds {V23_PAIRED_MAX_PALM_PX}px")
+                ys_w, xs_w = np.nonzero(sub_w)
+                sw_h = int(ys_w.max() - ys_w.min() + 1) if xs_w.size else 0
+                if sw_h > V23_PAIRED_MAX_PALM_H:
+                    raise ValueError(f"{pid} {side_lbl} hand strict white height {sw_h}px exceeds {V23_PAIRED_MAX_PALM_H}px")
+                paired_palm_stats[pid][side_lbl] = {"palmAreaPx": sw_area, "palmHeightPx": sw_h, "cuffPx": cuff_px}
+
+        if pid in V22_GRIP_ARM_IDS:
+            gx, gy = _check_grip(part.get("gripAnchor"), b, pid)
+            lx = int(round(gx)) - b["x"]
+            ly = int(round(gy)) - b["y"]
+            if not (0 <= lx < size[0] and 0 <= ly < size[1]):
+                raise ValueError(f"{pid}.gripAnchor out of image bounds")
+            sample = [int(v) for v in rgba[ly, lx, :4]]
+            grip_samples[pid] = sample
+            if sample[3] <= V23_MIN_GRIP_ALPHA or min(sample[:3]) <= min_grip_rgb:
+                raise ValueError(f"{pid}.gripAnchor landed on non-glove pixel RGBA={sample}")
+
+    return {
+        **base,
+        "pairedBothSymmetry": paired_both_sym,
+        "zIndices": z_indices,
+        "gloveReachP95Px": glove_reach,
+        "semiAlphaFrac": semi_alpha,
+        "socketOverlapPx": sockets,
+        "blueLeakPx": blue_leaks,
+        "hollowTransparentPx": hollow,
+        "lapelOverlapPx": lapels,
+        "badge": badge,
+        "hangingTranslucentPx": hanging,
+        "collarRiceIntrusionPx": collar_intrusion,
+        "flatTopRunPx": flat_top_runs,
+        "pairedPalmStats": paired_palm_stats,
+        "gripAnchorRgba": grip_samples,
+        "pairComponents": components,
+    }
+
+
+def _validate_manifest_consistency(profile: str, manifest_data: dict) -> None:
+    expected_profile = manifest_data.get("profile", "v2")
+    if expected_profile != profile:
+        raise ValueError(f"Manifest profile {expected_profile!r} does not match {profile!r}")
+    if len(manifest_data.get("sources", {})) != 35:
+        raise ValueError("Expected exactly 35 manifest sources")
+    products = manifest_data.get("products", {})
+    if len(products) != 68:
+        raise ValueError("Expected exactly 68 manifest products")
+    geometry = manifest_data.get("geometry", {})
+    pivots = geometry.get("pivots", {})
+    anchors = geometry.get("anchors", {})
+    if len(pivots) != 65 or len(anchors) != 5:
+        raise ValueError("Expected 65 geometry pivots and 5 anchors")
+    if profile in V23_EXPECTED_VERSIONS and "targetRigVersion" in manifest_data:
+        if manifest_data["targetRigVersion"] != V23_EXPECTED_VERSIONS[profile]:
+            raise ValueError(f"Manifest targetRigVersion mismatch for {profile}")
+    if profile in ARM_OVERRIDE_PROFILES:
+        overrides = manifest_data.get("armOverrides")
+        grips = manifest_data.get("gripAnchors")
+        expected_ids = _expected_override_ids(profile)
+        if not isinstance(overrides, dict) or overrides.keys() != expected_ids:
+            raise ValueError(f"Expected all {len(expected_ids)} {profile} armOverrides")
+        if not isinstance(grips, dict) or grips.keys() != set(V22_GRIP_ARM_IDS):
+            raise ValueError(f"Expected 4 gripAnchors for {profile}")
+        for pid, meta in overrides.items():
+            if meta.get("file") != f"{pid}.png":
+                raise ValueError(f"Manifest override filename mismatch for {pid}")
+            if products.get(f"parts/{pid}.png") != meta.get("rgbaSha256"):
+                raise ValueError(f"Manifest product hash mismatch for {pid}")
+            if meta.get("pivot") != pivots.get(pid):
+                raise ValueError(f"Manifest pivots mismatch for {pid}")
+            if meta.get("gripAnchor") != grips.get(pid):
+                raise ValueError(f"Manifest gripAnchor mismatch for {pid}")
+            if profile == "v2.3":
+                z_val = _require_int(meta.get("zIndex"), f"{pid}.zIndex", min_value=0)
+                if z_val != V23_EXPECTED_Z_INDEX[pid]:
+                    raise ValueError(f"Manifest zIndex mismatch for {pid}: {z_val} != {V23_EXPECTED_Z_INDEX[pid]}")
+        if pivots.get("arm_both_heart") != [432.2, 612.1]:
+            raise ValueError("GOLD arm_both_heart pivot must remain [432.2, 612.1]")
+        for pid in V22_PAIRED_BOTH_ARMS:
+            if pivots.get(pid) != [432.2, 617.1]:
+                raise ValueError(f"{pid} pivot must remain [432.2, 617.1]")
+        thresholds = manifest_data.get("symmetryThresholds", {})
+        if not isinstance(thresholds, dict) or not thresholds:
+            raise ValueError(f"Missing symmetryThresholds in {profile} manifest")
+        for key, val in thresholds.items():
+            if _require_finite(val, f"symmetryThresholds.{key}") < 0:
+                raise ValueError(f"Negative symmetryThresholds.{key}")
 
 
 def _read_pack(root: pathlib.Path) -> tuple[dict, dict]:
@@ -1862,6 +2391,7 @@ def _load_profile(profile: str) -> tuple[dict, str]:
     digest_mode = manifest_data.get("productDigestMode", PRODUCT_DIGEST_RAW)
     if not isinstance(digest_mode, str) or digest_mode not in PRODUCT_DIGEST_MODES:
         raise ValueError(f"Unknown product digest mode {digest_mode!r}")
+    _validate_manifest_consistency(profile, manifest_data)
     return manifest_data, digest_mode
 
 
@@ -1880,15 +2410,20 @@ def verify_pack(target: pathlib.Path, *, profile: str = "v2.2") -> dict:
     compare(manifest["products"], products, "Character pack")
     report = {"verified": True, "profile": profile, "productDigestMode": mode, "products": products,
               "parts": len(parts), "props": len(pack["props"])}
-    if profile == "v2.2":
+    if profile in ARM_OVERRIDE_PROFILES:
         overrides = manifest["armOverrides"]
-        if overrides.keys() != V22_OVERRIDE_IDS:
-            raise ValueError("Expected all 14 v2.2 arm overrides")
+        expected_ids = _expected_override_ids(profile)
+        if overrides.keys() != expected_ids:
+            raise ValueError(f"Expected all {len(expected_ids)} {profile} arm overrides")
         for pid, meta in overrides.items():
-            for key in ("bounds", "gripAnchor"):
+            check_keys = ("bounds", "gripAnchor", "zIndex") if profile == "v2.3" else ("bounds", "gripAnchor")
+            for key in check_keys:
                 if parts[pid].get(key) != meta.get(key):
                     raise ValueError(f"{pid} {key} mismatch")
-        report["v22Metrics"] = validate_v22_arm_assets(target, rig)
+        if profile == "v2.2":
+            report["v22Metrics"] = validate_v22_arm_assets(target, rig)
+        else:
+            report["v23Metrics"] = validate_v23_arm_assets(target, rig)
     return report
 
 
@@ -1897,14 +2432,16 @@ def build(source: pathlib.Path, output: pathlib.Path, reference: pathlib.Path | 
           arm_overrides_dir: pathlib.Path | None = None) -> dict:
     manifest_data, digest_mode = _load_profile(profile)
     profile_path = PROFILES[profile]
-    if profile == "v2.2" and arm_overrides_dir is None:
+    arms_subdir = "v23_arms" if profile == "v2.3" else "v22_arms"
+    default_arms_rel = DEFAULT_V23_ARMS_REL if profile == "v2.3" else DEFAULT_V22_ARMS_REL
+    if profile in ARM_OVERRIDE_PROFILES and arm_overrides_dir is None:
         source = _require_local_path(source, "source")
-        arm_overrides_dir = next((p for p in (source / "v22_arms", source.parent / "v22_arms")
-                                  if p.exists()), REPO_ROOT / DEFAULT_V22_ARMS_REL)
+        arm_overrides_dir = next((p for p in (source / arms_subdir, source.parent / arms_subdir)
+                                  if p.exists()), REPO_ROOT / default_arms_rel)
     validate_destination(output, source, reference, arm_overrides_dir=arm_overrides_dir)
     override_files = None
-    if profile == "v2.2":
-        override_files = arm_override_files(arm_overrides_dir, manifest_data["armOverrides"])
+    if profile in ARM_OVERRIDE_PROFILES:
+        override_files = arm_override_files(arm_overrides_dir, manifest_data["armOverrides"], profile=profile)
     files = input_files(source, manifest_data["sources"])
     if reference:
         compare(manifest_data["products"], product_fingerprints(reference, mode=digest_mode), "Reference Studio")
@@ -1925,11 +2462,11 @@ def build(source: pathlib.Path, output: pathlib.Path, reference: pathlib.Path | 
                     shutil.copyfile(src, backup / "scripts" / src.name)
             files = input_files(backup / "aimc", manifest_data["sources"])
             if override_files is not None:
-                arm_overrides_dir = backup / "v22_arms"
+                arm_overrides_dir = backup / arms_subdir
                 arm_overrides_dir.mkdir()
                 for src, meta in override_files.values():
                     shutil.copyfile(src, arm_overrides_dir / meta["file"])
-                override_files = arm_override_files(arm_overrides_dir, manifest_data["armOverrides"])
+                override_files = arm_override_files(arm_overrides_dir, manifest_data["armOverrides"], profile=profile)
         if override_files is not None:
             geometry = build_layers(files, staging, qa, profile_name=profile, arm_overrides=override_files)
         else:
@@ -1941,6 +2478,8 @@ def build(source: pathlib.Path, output: pathlib.Path, reference: pathlib.Path | 
         validate_rig_invariants(rig_doc, pack_doc, profile=profile)
         if profile == "v2.2":
             v22_metrics = validate_v22_arm_assets(staging, rig_doc)
+        elif profile == "v2.3":
+            v23_metrics = validate_v23_arm_assets(staging, rig_doc)
         products = product_fingerprints(staging, mode=digest_mode)
         expected = manifest_data["products"]
         png_verification = digest_mode
@@ -1970,8 +2509,11 @@ def build(source: pathlib.Path, output: pathlib.Path, reference: pathlib.Path | 
             "geometry": geometry,
         }
         if profile == "v2.2":
-            arm_override_files(arm_overrides_dir, manifest_data["armOverrides"])
+            arm_override_files(arm_overrides_dir, manifest_data["armOverrides"], profile="v2.2")
             report["v22Metrics"] = v22_metrics
+        elif profile == "v2.3":
+            arm_override_files(arm_overrides_dir, manifest_data["armOverrides"], profile="v2.3")
+            report["v23Metrics"] = v23_metrics
         if backup_sources:
             write_json(staging / "private-backup" / "source-pivots.json", geometry)
         write_json(staging / "verified-rig.json", report)
@@ -2001,7 +2543,8 @@ def _run_cli() -> int:
     action.add_argument("--output-root", type=pathlib.Path,
                         help="New isolated directory. Never point at the live Studio.")
     action.add_argument("--verify", type=pathlib.Path, help="Read-only verification of an existing pack root")
-    parser.add_argument("--arm-overrides-dir", type=pathlib.Path, help="Directory of 14 v2.2 arm PNGs")
+    parser.add_argument("--arm-overrides-dir", type=pathlib.Path,
+                        help="Directory of arm override PNGs (14 for v2.2, 15 for v2.3)")
     parser.add_argument("--reference-root", type=pathlib.Path, help="Read-only Studio checkout to compare")
     parser.add_argument("--profile", choices=sorted(PROFILES), default="v2",
                         help="Rig profile for build or verification (default: v2)")

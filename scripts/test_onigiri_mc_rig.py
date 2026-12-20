@@ -538,7 +538,7 @@ class RehearsalBuild(unittest.TestCase):
         for path in (*rig.PROFILES.values(), Path(rig.__file__)):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?i)[a-z]:[\\/]|[\\/]users[\\/]")
         self.assertEqual(len({d["products"]["pack.json"] for d in docs.values()}), 1)
-        self.assertEqual(len({d["products"]["rig.json"] for d in docs.values()}), 3)
+        self.assertEqual(len({d["products"]["rig.json"] for d in docs.values()}), len(rig.PROFILES))
         previous, doc = docs["v2.1"], docs["v2.2"]
         self.assertEqual((doc["schema"], doc["profile"], doc["targetRigVersion"]), (1, "v2.2", "2.2.0"))
         self.assertEqual(doc["referenceStudio"], "29b822f")
@@ -942,6 +942,177 @@ class RehearsalBuild(unittest.TestCase):
         path.write_text(json.dumps(dict(data, version="changed")), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "pack.json"):
             compare(255)
+
+    def test_v23_manifest_and_hardening_guards(self):
+        v22 = json.loads(rig.V22_PROFILE.read_text(encoding="utf-8"))
+        v23 = json.loads(rig.V23_PROFILE.read_text(encoding="utf-8"))
+        rig._validate_manifest_consistency("v2.3", v23)
+        self.assertEqual((v23["schema"], v23["profile"], v23["targetRigVersion"]), (1, "v2.3", "2.3.0"))
+        self.assertEqual(v23["sources"], v22["sources"])
+        self.assertEqual(v23["geometry"], v22["geometry"])
+        self.assertEqual(v23["products"]["pack.json"], v22["products"]["pack.json"])
+        self.assertEqual(v23["geometry"]["pivots"]["arm_both_heart"], [432.2, 612.1])
+        for pid in rig.V22_PAIRED_BOTH_ARMS:
+            self.assertEqual(v23["geometry"]["pivots"][pid], [432.2, 617.1])
+        self.assertEqual(v23["armOverrides"].keys(), rig.V23_OVERRIDE_IDS)
+        self.assertEqual(len(v23["armOverrides"]), 15)
+        self.assertEqual(v23["gripAnchors"].keys(), set(rig.V22_GRIP_ARM_IDS))
+        unchanged = v23["geometry"]["pivots"].keys() - v23["armOverrides"].keys()
+        self.assertEqual(len(unchanged), 50)
+        for pid in unchanged:
+            self.assertEqual(v23["products"][f"parts/{pid}.png"], v22["products"][f"parts/{pid}.png"])
+        for pid, meta in v23["armOverrides"].items():
+            self.assertEqual(meta["zIndex"], rig.V23_EXPECTED_Z_INDEX[pid])
+        for field, mut in (
+            ("targetRigVersion", "2.2.0"),
+            ("armOverrides", {}),
+            ("gripAnchors", {}),
+        ):
+            bad = json.loads(json.dumps(v23))
+            bad[field] = mut
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                rig._validate_manifest_consistency("v2.3", bad)
+        bad_piv = json.loads(json.dumps(v23))
+        bad_piv["geometry"]["pivots"]["arm_both_heart"] = [432.2, 617.1]
+        with self.assertRaisesRegex(ValueError, "arm_both_heart"):
+            rig._validate_manifest_consistency("v2.3", bad_piv)
+        bad_z = json.loads(json.dumps(v23))
+        bad_z["armOverrides"]["arm_L"]["zIndex"] = 2
+        with self.assertRaisesRegex(ValueError, "zIndex"):
+            rig._validate_manifest_consistency("v2.3", bad_z)
+
+        # Realistic v2.3 candidate pack checking 15 overrides, z-order, curved collar, rear sockets, openings and grips
+        source, arms = _source_archive(), Path(rig.REPO_ROOT) / rig.DEFAULT_V23_ARMS_REL
+        if source is None or not arms.is_dir():
+            self.skipTest("private source archive and v2.3 arms required")
+        out = self.tmp / "candidate-v23"
+        report = rig.build(source, out, profile="v2.3", arm_overrides_dir=arms, backup_sources=True, qa=True)
+        self.assertTrue((out / "onigiri_mc_v23_8tile_qa.png").is_file())
+        self.assertEqual(report["products"], v23["products"])
+        verified = rig.verify_pack(out, profile="v2.3")
+        self.assertEqual(verified["v23Metrics"], report["v23Metrics"])
+        self.assertEqual(verified["v23Metrics"]["greenLeakPx"], dict.fromkeys(rig.V22_ALL_ARM_IDS, 0))
+        self.assertEqual(verified["v23Metrics"]["zIndices"], rig.V23_EXPECTED_Z_INDEX)
+        metrics = verified["v23Metrics"]
+        self.assertEqual(metrics["blueLeakPx"], dict.fromkeys(rig.V23_OVERRIDE_IDS, 0))
+        self.assertEqual(metrics["collarRiceIntrusionPx"], dict.fromkeys(rig.V23_OVERRIDE_IDS, 0))
+        self.assertEqual(metrics["hangingTranslucentPx"], {"arm_R_chopsticks": 0})
+        self.assertEqual(metrics["lapelOverlapPx"], dict.fromkeys(rig.V23_PAIRED_BOTH_ARMS, 0))
+        self.assertEqual(set(metrics["socketOverlapPx"]), set(rig.V23_REAR_SINGLES))
+        self.assertGreaterEqual(min(metrics["socketOverlapPx"].values()), 30)
+        self.assertLess(max(metrics["semiAlphaFrac"].values()), .08)
+        self.assertEqual(set(metrics["hollowTransparentPx"]), set(rig.V23_HOLLOW_ARMS))
+        self.assertGreaterEqual(min(metrics["hollowTransparentPx"].values()), 3000)
+        self.assertEqual(metrics["zIndices"]["arm_R"], 15)
+        self.assertEqual(metrics["zIndices"]["arm_R_chopsticks"], 16)
+        self.assertEqual(set(metrics["pairedPalmStats"]), set(rig.V23_PAIRED_BOTH_ARMS))
+        self.assertEqual(set(verified["v23Metrics"]["pairedBothSymmetry"].keys()), set(rig.V23_PAIRED_BOTH_ARMS))
+        for rgba in verified["v23Metrics"]["gripAnchorRgba"].values():
+            self.assertGreater(rgba[3], rig.V23_MIN_GRIP_ALPHA)
+            self.assertGreater(min(rgba[:3]), rig.V23_MIN_GRIP_RGB)
+
+        # Offline rebuild from private-backup/v23_arms (15 PNGs) matches verified v2.3 pack
+        backup = out / "private-backup"
+        self.assertEqual(len(list((backup / "v23_arms").glob("*.png"))), 15)
+        restored = self.tmp / "restored-v23"
+        subprocess.run([sys.executable, "-B", "scripts/build_onigiri_mc_rig.py", "--input-root", "aimc",
+                        "--profile", "v2.3", "--output-root", str(restored)], cwd=backup, check=True,
+                       capture_output=True)
+        self.assertEqual(rig.verify_pack(restored, profile="v2.3"), verified)
+
+        # Negative invariant & asset checks against isolated copy
+        rig_doc, pack_doc = rig._read_pack(out)
+        parts = {p["id"]: p for p in rig_doc["parts"]}
+        with mock.patch.dict(parts["arm_L_mini_heart"]["bounds"], x=700), self.assertRaisesRegex(ValueError, "outside|820"):
+            rig.validate_rig_invariants(rig_doc, pack_doc, profile="v2.3")
+        mini_over_x = 825 - parts["arm_L_mini_heart"]["bounds"]["w"]
+        with mock.patch.dict(parts["arm_L_mini_heart"]["bounds"], x=mini_over_x), self.assertRaisesRegex(ValueError, "820"):
+            rig.validate_rig_invariants(rig_doc, pack_doc, profile="v2.3")
+        with mock.patch.dict(parts["arm_L"], zIndex=15), self.assertRaisesRegex(ValueError, "zIndex"):
+            rig.validate_rig_invariants(rig_doc, pack_doc, profile="v2.3")
+
+        neg = self.tmp / "neg-v23"
+        shutil.copytree(out, neg)
+        # 1. Black-sleeve pixel at gripAnchor
+        grip_path = neg / rig.PACK_REL / "parts" / "arm_L_cheer.png"
+        orig_grip = grip_path.read_bytes()
+        im_g = Image.open(grip_path).convert("RGBA")
+        gx, gy = parts["arm_L_cheer"]["gripAnchor"]
+        gb = parts["arm_L_cheer"]["bounds"]
+        im_g.putpixel((int(round(gx)) - gb["x"], int(round(gy)) - gb["y"]), (35, 35, 35, 255))
+        im_g.save(grip_path)
+        with self.assertRaisesRegex(ValueError, "non-glove"):
+            rig.validate_v23_arm_assets(neg, rig_doc)
+        grip_path.write_bytes(orig_grip)
+        # 2. Front-facing flat horizontal collar cut (>24px)
+        flat_path = neg / rig.PACK_REL / "parts" / "arm_both_heart_hollow.png"
+        orig_flat = flat_path.read_bytes()
+        im_f = Image.open(flat_path).convert("RGBA")
+        fb_h = parts["arm_both_heart_hollow"]["bounds"]
+        for gx_f in range(215, 275):
+            lx = gx_f - fb_h["x"]
+            if 0 <= lx < im_f.width:
+                im_f.putpixel((lx, 2), (24, 26, 30, 255))
+        im_f.save(flat_path)
+        with self.assertRaisesRegex(ValueError, "collar|flat-top"):
+            rig.validate_v23_arm_assets(neg, rig_doc, max_paired_both_diff=999.0)
+        flat_path.write_bytes(orig_flat)
+        def reject_edit(pid, mutate, reason):
+            path = neg / rig.PACK_REL / "parts" / f"{pid}.png"
+            original = path.read_bytes()
+            pixels = np.array(Image.open(path).convert("RGBA"))
+            bounds = parts[pid]["bounds"]
+            yy, xx = np.indices(pixels.shape[:2])
+            mutate(pixels, xx + bounds["x"], yy + bounds["y"])
+            try:
+                Image.fromarray(pixels).save(path)
+                with self.assertRaisesRegex(ValueError, reason):
+                    rig.validate_v23_arm_assets(neg, rig_doc)
+            finally:
+                path.write_bytes(original)
+
+        # A thin or feathered root fails independently of total edge area.
+        for opacity in (0, 239):
+            def thin(pixels, x, y):
+                pixels[(x < 630) & (y == 610), 3] = opacity
+            with self.subTest(opacity=opacity):
+                reject_edit("arm_L_idle", thin, "opaque socket")
+
+        def feather(pixels, x, y):
+            a = pixels[:, :, 3]
+            count = int(np.ceil(.08 * np.count_nonzero(a))) - np.count_nonzero((a >= 32) & (a <= 223))
+            a.flat[np.flatnonzero(a == 255)[:count]] = 128
+        reject_edit("arm_L_finger_heart", feather, "semi-transparent fraction")
+
+        def fill_button(pixels, x, y):
+            pixels[(x == 425) & (y == 655)] = [230, 230, 230, 255]
+        for pid in rig.V23_HOLLOW_ARMS:
+            with self.subTest(pid=pid):
+                reject_edit(pid, fill_button, "hollow opening")
+
+        def tail(pixels, x, y):
+            pixels[(x == 210) & (y == 695)] = [60, 60, 60, 80]
+        reject_edit("arm_R_chopsticks", tail, "hanging below cuff")
+
+        def cover_lapel(pixels, x, y):
+            pixels[(x == 532) & (y == 615)] = [24, 24, 25, 174]
+        reject_edit("arm_both_heart", cover_lapel, "gold lapel")
+
+        # 4. Over-reach envelope violation
+        with mock.patch.dict(rig.V23_REACH_ENVELOPES, {"mini_heart": (10.0, 50.0)}), \
+                self.assertRaisesRegex(ValueError, "envelope"):
+            rig.validate_v23_arm_assets(neg, rig_doc)
+        # 5. Oversized two-handed hand strict white ceiling (> 9000px)
+        both_path = neg / rig.PACK_REL / "parts" / "arm_both_heart_hollow.png"
+        orig_both = both_path.read_bytes()
+        im_b = Image.open(both_path).convert("RGBA")
+        for y in range(10, 140):
+            for x in range(10, 100):
+                im_b.putpixel((x, y), (240, 240, 240, 255))
+        im_b.save(both_path)
+        with self.assertRaisesRegex(ValueError, "exceeds 9000px|collar"):
+            rig.validate_v23_arm_assets(neg, rig_doc, max_paired_both_diff=999.0)
+        both_path.write_bytes(orig_both)
 
 
 if __name__ == "__main__":

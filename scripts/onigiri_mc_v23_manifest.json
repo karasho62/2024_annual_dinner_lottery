@@ -1,0 +1,741 @@
+{
+  "schema": 1,
+  "profile": "v2.3",
+  "targetRigVersion": "2.3.0",
+  "referenceStudio": "29b822f",
+  "productDigestMode": "rgba-sha256-v1",
+  "toolchain": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "Pillow": "13.0.0",
+    "resample": "lanczos-hv-premultiplied"
+  },
+  "notes": "v25 supersampled Nano Banana Pass-2 isolates registered to the full-body poses. Rear sleeves at z12/13, GOLD body and mic at 14/15, chopsticks at 16 and arm-only paired gestures at 17-19. Badge visibility follows natural occlusion.",
+  "sources": {
+    "00_master_front.png": "23192de712af0a70aa26713f704f7310e5f69f959264c71e99019a76c8e8744b",
+    "01_body_clean.png": "922105b75d6b8ccd3fd67555c4b9d5858676d6fc4a91a828e3e4904926bded5f",
+    "02_hat.png": "4032132ad90f40cefc1e5d7aaca2bd5fe46977aab7a001817c5f24902fa7ac54",
+    "03_arm_R_mic.png": "33196f95648ad8b3f7da5e6c7120059f3c22b7b1652d79de2d8e654c65a9a0d9",
+    "03b_arm_R_idle.png": "67c93abe04b3490935041db4f22c6c413eb3d518161e03f964d3a4317c14d5c0",
+    "03c_arm_R_cheer.png": "1f2a162a5891b11034eefd7e3c893e4393e0027fa07b385fb139fe7ebee92668",
+    "03d_arm_R_thumbsup.png": "0f9bcaa2744cb8a60e9e222d26791419852717a3781befab69a1d859f72af087",
+    "03e_arm_R_wave.png": "80c14a1d0c571fb9055845f18eceb4309d27f37f2c7b62c9a2e40fbb7a555201",
+    "03f_arm_R_chopsticks.png": "1cccdf34d47efa7bdf99e44d94fd484ea1c37ee162dd4368048fe76dcafd3365",
+    "04_arm_L_wave.png": "adcae55e96077146e91112669ff274645fe932f53b8da70f9a40bdd2ca48ce95",
+    "04b_arm_L_idle.png": "4a802c947067d873935c35a853466162ff40d0a8f8a0d81f55cb887ecc9f1be1",
+    "04c_arm_L_cheer.png": "5a338e1f6975cc0b796e66d4bc6eb029fc9c99c54989d7c8138767ac1b3ceba2",
+    "04d_arm_L_thumbsup.png": "cd9aec8162d8fdc63e0412f1b4a3fb8e72c871db46c00f92b26e5454459350ba",
+    "04e_arms_both_heart_01.png": "45d990f4ef907d4a127372ddbe4bf709657823b67bee5568d02dc37b8c16d69b",
+    "04e_arms_both_heart_02.png": "efb632fdb601a6f5f3488aab85a03ea9342528984f31fd4587280a3513857e4e",
+    "04e_arms_both_heart_03.png": "5dbe574a877f4d6d7b4e461dfaee2222c5ddd3d742cf2cc0ea7ccf481cbbc8e8",
+    "04f_arm_L_finger_heart.png": "c6d0eb4864964675dce51f7b46f5f352ab8884d8b1b5a1e8ba8991056d20e7a1",
+    "04f_arm_L_mini_heart.png": "232a012a88e39f24afb7afde838195ffb8fdcffb29d0317eeb10c89f95a6d33a",
+    "04g_arms_both_onigiri.png": "d35b4529fa02919411eece7ddf238e87a36b12aa7ded921c3f38904305a21d22",
+    "05_shoes.png": "78f09039a60abfa364aa8ce270d193c78cd359b6ab7e5c2e0e02ae9c72d97087",
+    "06_face_eyes_brows_blush.png": "4a9c96e62498ff79a0da049c99f16a93b1e1ba4f8540d351ad9aeaba45d0efbe",
+    "07_face_closed_smile.png": "aebf330618c491113fc272e9d1e7ec03b31322d99a84c9208263c6887f9ea803",
+    "08a_mouth_open.png": "6aec0db7e58a7862ec6b156b903d31de7fdf33f182235317397f7ec84f556639",
+    "08b_mouth_pout.png": "1c62586e2fe2e460a6392013c8b7f10dc0d1e1921a0ad8e5795e472a8d505ded",
+    "09a_eyes_starry_glow.png": "d52a63a5cfc12626da0baedeedaa22b331a540be48ab97dcfdc5ec91b16d39a0",
+    "09b_eyes_surprised_white.png": "45e4057a26a4af1b3283345e205471164c856a69fbafc17296e9e9ce9b6a0e33",
+    "09c_eyes_cry_tears.png": "7f9b8c693df0ce543c17afeea4892aa7cb640030a49a7db09808ac85ee0405f0",
+    "09d_eyes_heart.png": "dce0a4ea2c04e8d8aaf1643cc377a399125d8b311715c0a8ca18d7553fbd9f0c",
+    "09e_eyes_money.png": "b361fe9da2fa99d4e36eed5e080e187fa4d4f23b37db0d66ee4056d0f56ae9aa",
+    "09f_mouth_cry_wavy.png": "eb98a173a0de42348ede8991ac8a1d6458dd065389713c1c0d45fbe64a76433f",
+    "09g_mouth_feast_drool.png": "055287365405d9d35caf86b41fdd3d8ba58f3831dadfe8a7b59acff494d28c53",
+    "10a_props_lottery_cheer.png": "f367b4dd536e18d62ade2ef8f8b408bfe6815c63e550371fe2fa5fbad1d84bb2",
+    "10b_props_ganbatte_feast.png": "ed23dffd45e67e2a3e47c3728db973c56f226f2e05690d2bdb810ab1bbbcad19",
+    "10c_props_full_party.png": "b033343434c8b82a90e540ab7fa0e52b71c5dcfe3e5a6c4ef7ea24d3f8cf4273",
+    "10d_props_split_extras.png": "99a5b67a2f47dd4d1a7207883877ca0060860f400d34efcce55bb1613fa44ada"
+  },
+  "symmetryThresholds": {
+    "maxPairReachDiffPx": 2.0,
+    "maxPairedBothDiffPx": 2.0,
+    "maxIdleHeightPx": 218,
+    "maxCheerHeightDiffPx": 2,
+    "maxGreenLeakPx": 0,
+    "maxIdleExposedTopRunPx": 12,
+    "miniHeartMaxX2Px": 820,
+    "minGripRgb": 150,
+    "minSocketOverlapPx": 30,
+    "maxSemiAlphaFracExclusive": 0.08,
+    "maxBlueLeakPx": 0
+  },
+  "gripAnchors": {
+    "arm_L": [
+      738.0,
+      532.0
+    ],
+    "arm_L_cheer": [
+      726.0,
+      504.0
+    ],
+    "arm_R_wave": [
+      127.4,
+      532.0
+    ],
+    "arm_R_cheer": [
+      139.4,
+      504.0
+    ]
+  },
+  "armOverrides": {
+    "arm_L": {
+      "file": "arm_L.png",
+      "bounds": {
+        "x": 594,
+        "y": 480,
+        "w": 208,
+        "h": 181
+      },
+      "pivot": [
+        639.5,
+        571.6
+      ],
+      "zIndex": 12,
+      "rgbaSha256": "9ebe3dfb4ec38a6c1fbc57e7e98bd19525ba8640a6cf3b3b631c3004025ea09b",
+      "gripAnchor": [
+        738.0,
+        532.0
+      ]
+    },
+    "arm_R_wave": {
+      "file": "arm_R_wave.png",
+      "bounds": {
+        "x": 63,
+        "y": 480,
+        "w": 208,
+        "h": 181
+      },
+      "pivot": [
+        225.9,
+        571.6
+      ],
+      "zIndex": 13,
+      "rgbaSha256": "a37c7a35bdd09a4dc4421a3036e7b032a0166a251035b12d44ddad48ffc5bf93",
+      "gripAnchor": [
+        127.4,
+        532.0
+      ]
+    },
+    "arm_L_cheer": {
+      "file": "arm_L_cheer.png",
+      "bounds": {
+        "x": 581,
+        "y": 468,
+        "w": 203,
+        "h": 193
+      },
+      "pivot": [
+        639.5,
+        571.6
+      ],
+      "zIndex": 12,
+      "rgbaSha256": "208babfeb90d4043197b72f3f3617536b16d088057bb1df3321ebbd9484e5458",
+      "gripAnchor": [
+        726.0,
+        504.0
+      ]
+    },
+    "arm_R_cheer": {
+      "file": "arm_R_cheer.png",
+      "bounds": {
+        "x": 82,
+        "y": 468,
+        "w": 202,
+        "h": 193
+      },
+      "pivot": [
+        225.9,
+        571.6
+      ],
+      "zIndex": 13,
+      "rgbaSha256": "2ce9ec208dd7d616989592cb336c835bee699a21fa02c07d92bd04a7349af0c0",
+      "gripAnchor": [
+        139.4,
+        504.0
+      ]
+    },
+    "arm_L_thumbsup": {
+      "file": "arm_L_thumbsup.png",
+      "bounds": {
+        "x": 584,
+        "y": 487,
+        "w": 198,
+        "h": 158
+      },
+      "pivot": [
+        639.5,
+        571.6
+      ],
+      "zIndex": 12,
+      "rgbaSha256": "c46299540ea1e5a94558f938835d72e340ab400c95c517f13db7136922a3149a"
+    },
+    "arm_R_thumbsup": {
+      "file": "arm_R_thumbsup.png",
+      "bounds": {
+        "x": 83,
+        "y": 487,
+        "w": 198,
+        "h": 158
+      },
+      "pivot": [
+        225.9,
+        571.6
+      ],
+      "zIndex": 13,
+      "rgbaSha256": "20f36d44bce190116c7001126d3f742689dac299f8c11a3ddbd3ba67aa1267ea"
+    },
+    "arm_L_finger_heart": {
+      "file": "arm_L_finger_heart.png",
+      "bounds": {
+        "x": 583,
+        "y": 437,
+        "w": 203,
+        "h": 226
+      },
+      "pivot": [
+        639.5,
+        571.6
+      ],
+      "zIndex": 12,
+      "rgbaSha256": "b9557e5ecc58c29163df7205e4f0a17cf388eae298b02a3ee6205035196b1496"
+    },
+    "arm_L_mini_heart": {
+      "file": "arm_L_mini_heart.png",
+      "bounds": {
+        "x": 583,
+        "y": 442,
+        "w": 209,
+        "h": 210
+      },
+      "pivot": [
+        639.5,
+        571.6
+      ],
+      "zIndex": 12,
+      "rgbaSha256": "d03750c314528a22b707534ec56852b4c79979b4b9245cf5a37cd5c3ea683a51"
+    },
+    "arm_L_idle": {
+      "file": "arm_L_idle.png",
+      "bounds": {
+        "x": 587,
+        "y": 565,
+        "w": 146,
+        "h": 208
+      },
+      "pivot": [
+        639.5,
+        571.6
+      ],
+      "zIndex": 12,
+      "rgbaSha256": "94550539737f868db821b5fbd53d9c2cdb41e0906d168ee3ee5a53bcce3fea6c"
+    },
+    "arm_R_idle": {
+      "file": "arm_R_idle.png",
+      "bounds": {
+        "x": 132,
+        "y": 565,
+        "w": 146,
+        "h": 208
+      },
+      "pivot": [
+        225.9,
+        571.6
+      ],
+      "zIndex": 13,
+      "rgbaSha256": "099ddde0448cd82757470be12d16fdb639f45b49585e45e82a7aed1a2ddd8d30"
+    },
+    "arm_R_chopsticks": {
+      "file": "arm_R_chopsticks.png",
+      "bounds": {
+        "x": 205,
+        "y": 505,
+        "w": 210,
+        "h": 214
+      },
+      "pivot": [
+        225.9,
+        571.6
+      ],
+      "zIndex": 16,
+      "rgbaSha256": "845a4fa9790f0fd8d6cd077eaf578d4da85e30ad06b11a5ba243bd3ae4c0161e"
+    },
+    "arm_both_onigiri": {
+      "file": "arm_both_onigiri.png",
+      "bounds": {
+        "x": 180,
+        "y": 564,
+        "w": 506,
+        "h": 184
+      },
+      "pivot": [
+        432.2,
+        617.1
+      ],
+      "zIndex": 19,
+      "rgbaSha256": "fe477e90cdb9cee72f1b295de0c2e75c970f586c665dc99e9ba671c679df9260"
+    },
+    "arm_both_heart_hollow": {
+      "file": "arm_both_heart_hollow.png",
+      "bounds": {
+        "x": 180,
+        "y": 564,
+        "w": 506,
+        "h": 192
+      },
+      "pivot": [
+        432.2,
+        617.1
+      ],
+      "zIndex": 18,
+      "rgbaSha256": "a2fb8a5e2c619f3782b2fc47de3ef3124c3cf2e97ea0e81d9329cd3150564578"
+    },
+    "arm_both_heart_glow": {
+      "file": "arm_both_heart_glow.png",
+      "bounds": {
+        "x": 181,
+        "y": 564,
+        "w": 504,
+        "h": 188
+      },
+      "pivot": [
+        432.2,
+        617.1
+      ],
+      "zIndex": 18,
+      "rgbaSha256": "616dab07c446295dcb6db0780fffabc50e1198240259533c4688e271ec62b3fc"
+    },
+    "arm_both_heart": {
+      "file": "arm_both_heart.png",
+      "bounds": {
+        "x": 180,
+        "y": 564,
+        "w": 506,
+        "h": 195
+      },
+      "pivot": [
+        432.2,
+        612.1
+      ],
+      "zIndex": 17,
+      "rgbaSha256": "d6df52de78238cb4969a6784c4be5518986f988a98bd1065f8c74e73a2504316"
+    }
+  },
+  "products": {
+    "rig.json": "9dfc3c7921610d2e58437f53a17f98455406edc0ed1bf8475c80f7eb6209f747",
+    "pack.json": "3b79bbc893539c2d22b7f605e50b504d656c3a4eddc45e95888fd726dfbe62f4",
+    "avatar.png": "48982bc67d8c0fdf4b16d732610b6e5ee3bda0b8b22fd8f0f7155ea01e55f101",
+    "parts/arm_L.png": "9ebe3dfb4ec38a6c1fbc57e7e98bd19525ba8640a6cf3b3b631c3004025ea09b",
+    "parts/arm_L_cheer.png": "208babfeb90d4043197b72f3f3617536b16d088057bb1df3321ebbd9484e5458",
+    "parts/arm_L_finger_heart.png": "b9557e5ecc58c29163df7205e4f0a17cf388eae298b02a3ee6205035196b1496",
+    "parts/arm_L_idle.png": "94550539737f868db821b5fbd53d9c2cdb41e0906d168ee3ee5a53bcce3fea6c",
+    "parts/arm_L_mini_heart.png": "d03750c314528a22b707534ec56852b4c79979b4b9245cf5a37cd5c3ea683a51",
+    "parts/arm_L_thumbsup.png": "c46299540ea1e5a94558f938835d72e340ab400c95c517f13db7136922a3149a",
+    "parts/arm_R.png": "162a9d9b882743659188e692aa99cd0c0842dc6cc506585a72fca240a7c51007",
+    "parts/arm_R_cheer.png": "2ce9ec208dd7d616989592cb336c835bee699a21fa02c07d92bd04a7349af0c0",
+    "parts/arm_R_chopsticks.png": "845a4fa9790f0fd8d6cd077eaf578d4da85e30ad06b11a5ba243bd3ae4c0161e",
+    "parts/arm_R_idle.png": "099ddde0448cd82757470be12d16fdb639f45b49585e45e82a7aed1a2ddd8d30",
+    "parts/arm_R_thumbsup.png": "20f36d44bce190116c7001126d3f742689dac299f8c11a3ddbd3ba67aa1267ea",
+    "parts/arm_R_wave.png": "a37c7a35bdd09a4dc4421a3036e7b032a0166a251035b12d44ddad48ffc5bf93",
+    "parts/arm_both_heart.png": "d6df52de78238cb4969a6784c4be5518986f988a98bd1065f8c74e73a2504316",
+    "parts/arm_both_heart_glow.png": "616dab07c446295dcb6db0780fffabc50e1198240259533c4688e271ec62b3fc",
+    "parts/arm_both_heart_hollow.png": "a2fb8a5e2c619f3782b2fc47de3ef3124c3cf2e97ea0e81d9329cd3150564578",
+    "parts/arm_both_onigiri.png": "fe477e90cdb9cee72f1b295de0c2e75c970f586c665dc99e9ba671c679df9260",
+    "parts/blush_L.png": "1bccc462bd4d554589d5386f085eccc71d141e558862db7f299f57ac1a244d2b",
+    "parts/blush_R.png": "a6c489197b28f787ac1aba605e5e47cdd0ec2805258d2bae35f11bbfe74184b8",
+    "parts/brow_L.png": "bfc2876f96aa5e77cebe24d5ff14660199cc64dd9fe1a24185b4f6fba002a277",
+    "parts/brow_R.png": "b3e42aff672d80a6cab68598cf8a5fc442e29792ac97ae192855ae64297ba009",
+    "parts/eye_L_alt_cry.png": "84db366fb43e5106db05618be0b73a5c43571c9829b3493d3e03c975ef11bf81",
+    "parts/eye_L_alt_heart.png": "4e9afa4b3b2489e823246a608de51f7873ad371e4a2499d074d579b0f2e9a49f",
+    "parts/eye_L_alt_money.png": "653293b8dad48cb79df04ca4eba6dc5ee4d1e336a2dcb5952026edca4db133d8",
+    "parts/eye_L_alt_surprised.png": "8473aa0ed9763ee2a6845479473423a3de978b44eb717fa4e448ebc7c02a44e9",
+    "parts/eye_L_closed.png": "6830ed034b4521709e13befcb500ec7d49099285194f1efb2f5f6924c481d487",
+    "parts/eye_L_highlight_main.png": "9a12c41a5df1ccf5f0d67b90d48e715912013a734caa8ac9deb5812aca97f3b7",
+    "parts/eye_L_highlight_sub.png": "0075f04b36fc8ce85e1106d156f4aa7d7d59920aea9654ec441b4c3bb867b26e",
+    "parts/eye_L_iris.png": "f8d304df31908582be932f79abba631545b5d8217eeca2879713e6d86084ce92",
+    "parts/eye_L_sclera.png": "cd83cd70d3be951301668df2b4c362647e93ca783011bf13328ecd7814cc2e75",
+    "parts/eye_L_starry.png": "35218e070f5d0cf5ace858fbe74581e33138ca93b6e3326ea616c73a63b18020",
+    "parts/eye_R_alt_cry.png": "e4ee5675c6244262ea276bd8ed848eb10c2d1af13ab1e745eb0692741bc07151",
+    "parts/eye_R_alt_heart.png": "87937a13d7711031405d907e2fa592b90ff31c12fdcb37da3091833fff301842",
+    "parts/eye_R_alt_money.png": "514d0278de2b9c2e15781b2f94248f2b8d5c5643d8890049da300c887e5aace2",
+    "parts/eye_R_alt_surprised.png": "a5f6fc71ee5712aa79cbb22e9bad6b90dfe9a88d268e10ae50322fc2f1fe8d21",
+    "parts/eye_R_closed.png": "ebaed3f85327688c13cdf434cd4613480af39e6bae335d2986e54acda4f0b219",
+    "parts/eye_R_highlight_main.png": "d4bf6366ce99fa5a6b048b2bfa567244675122e3b57a48e521b323bcc24c1f38",
+    "parts/eye_R_highlight_sub.png": "018b8532773f552a52ad5273d3487354dfa15f5a84be7d041e290fbb70203ebf",
+    "parts/eye_R_iris.png": "e0c1e9bed7a4c7c34f808f7f156e6c0f4e06879fdebdbe973e844734c3b7825b",
+    "parts/eye_R_sclera.png": "e454cc81b0712e079c227e39a94f98cf68552c9a6ef15075f648ddfddd7dc011",
+    "parts/eye_R_starry.png": "4a52b42ac8a94d581b37f48d5d686adf2fe97eefb7539927c518e39058cef939",
+    "parts/face_base.png": "26c5448ce2997cea4024a445f75199c2937e020e328d6ae91fb48f52a6f0f9a3",
+    "parts/headdress_top_hat.png": "e34f3afa6a5accb92a47cc5fa90901505ad8b48af48635d8731c6b702018c020",
+    "parts/mouth_alt_cry_wavy.png": "a6cd36db28ea03ca8571cde46939ec2d576af1f772275308db638af04465cc17",
+    "parts/mouth_alt_feast_drool.png": "09d18e9ea05e43a48cac256355af0a35a95b1e61929d0170e75f5bb2f4d9a089",
+    "parts/mouth_cavity.png": "438c500143bd69635f4792db1014f4998c5195b294e0fe615b0841760393fe23",
+    "parts/mouth_closed.png": "e05dbaf8ece4337d04ba0116ed3b66c6113082b5c341861b5ff2809e0692f26b",
+    "parts/mouth_pout.png": "b59330ff6469f593b738ec5594e0f2cee2ea10ea974fe5f13097a05710ceb5bd",
+    "parts/mouth_tongue.png": "418ccbb6b0495b27c19b97963ad56472696af9332d0afbddc7f0a7d307ca86c8",
+    "parts/prop_cheer_glowstick.png": "ea84ac20f54fd062023746e30cdebfdfb2f10e68b613fc236232e6a4391782e3",
+    "parts/prop_feast_bowl_plain.png": "6a1bf82ee37c71dc14cf75acdec4381f24b5bec6cac5d5b4a9ffbd936a6e324b",
+    "parts/prop_feast_rice_chopsticks.png": "97becc1813dfd7e2ab3563c083ffab25a12021c3550d12f9563dd504f46a52dd",
+    "parts/prop_floating_hearts_notes.png": "046d32153343afdaf33c34a7da59944948e517f60efa5b94dd22cfd457e015a6",
+    "parts/prop_full_tea_cup.png": "0ae8a8a51fcf28e045b253fab803ab32687b3912d8a724b362c97d5409521e99",
+    "parts/prop_glowstick_L.png": "1685a2b94197662b297ac6157c104c486144af1724549f2fcfbae874923c8219",
+    "parts/prop_glowstick_R.png": "3fc66967ed78fd5729fe9c40782c7928ec6dab373aa304e32798aa45c26f188f",
+    "parts/prop_golden_onigiri.png": "c2eabbf4936156f6c96d4747b029381f87cd980b5ff855555ed264ebbadab52d",
+    "parts/prop_hana_onigiri_snack.png": "ca576dc909e5794c57545bb64162cd11f90502138bddc79ecc5d5b5e9df349dd",
+    "parts/prop_headband_ganbatte.png": "a160269e65b0b865cfe851c7f43d11c9e9b42d4a8b98d472c3ae876c448d69e3",
+    "parts/prop_matsuri_fan.png": "336237a4def51d553ef1e2a7166ce0c45ea4a54a598767d9cb7dbbe16082ca91",
+    "parts/prop_party_popper.png": "733ade30700fbef6e45dcc83f5ab5e4f7d1b445d3b737c51e814bd2975778936",
+    "parts/prop_party_shades.png": "9d3f751a95ee039e8f2d6361464b85618193513ee72af1eb8a632b54cdd58f86",
+    "parts/prop_trophy.png": "28553722997e701d28ca116027042ce1ffc67c60de7af6f63f1bf723e9e7680e",
+    "parts/prop_void_sweat.png": "693ab1c0431d4780018052c12dad2cb910ac85210d8b585fad0cbd1807479ac7",
+    "parts/shoe_L.png": "779da48ac6c6fe65bdf3151ae939de3560e8811721d98316f10fdbfbaca85372",
+    "parts/shoe_R.png": "63481ccbb0b36b96ebcd6c59daade2ebf2e9defe6fcb041576b64a67d8d3ae80"
+  },
+  "geometry": {
+    "sourceSize": [
+      2720,
+      1530
+    ],
+    "stageSize": [
+      864,
+      1152
+    ],
+    "stageScale": 0.44,
+    "sourceCenterX": 1350.5,
+    "sourceHatTopY": 123.0,
+    "stageCenterX": 432.0,
+    "stageHatTopY": 264.0,
+    "sourceShoulderL": [
+      1822.0,
+      822.0
+    ],
+    "sourceShoulderR": [
+      882.0,
+      822.0
+    ],
+    "sourceCollarY": 755.0,
+    "sourceEyeL": [
+      1529.0,
+      591.0
+    ],
+    "sourceEyeR": [
+      1191.5,
+      587.5
+    ],
+    "sourceMouth": [
+      1359.5,
+      657.5
+    ],
+    "pivots": {
+      "shoe_R": [
+        345.1,
+        725.2
+      ],
+      "shoe_L": [
+        522.2,
+        724.5
+      ],
+      "arm_L": [
+        639.5,
+        571.6
+      ],
+      "arm_L_idle": [
+        639.5,
+        571.6
+      ],
+      "arm_L_cheer": [
+        639.5,
+        571.6
+      ],
+      "arm_L_thumbsup": [
+        639.5,
+        571.6
+      ],
+      "arm_L_finger_heart": [
+        639.5,
+        571.6
+      ],
+      "arm_L_mini_heart": [
+        639.5,
+        571.6
+      ],
+      "arm_R_idle": [
+        225.9,
+        571.6
+      ],
+      "arm_R_cheer": [
+        225.9,
+        571.6
+      ],
+      "arm_R_thumbsup": [
+        225.9,
+        571.6
+      ],
+      "arm_R_wave": [
+        225.9,
+        571.6
+      ],
+      "face_base": [
+        432.2,
+        560.1
+      ],
+      "arm_R": [
+        225.9,
+        571.6
+      ],
+      "arm_R_chopsticks": [
+        225.9,
+        571.6
+      ],
+      "arm_both_heart": [
+        432.2,
+        612.1
+      ],
+      "arm_both_heart_hollow": [
+        432.2,
+        617.1
+      ],
+      "arm_both_heart_glow": [
+        432.2,
+        617.1
+      ],
+      "arm_both_onigiri": [
+        432.2,
+        617.1
+      ],
+      "blush_R": [
+        338.0,
+        488.5
+      ],
+      "blush_L": [
+        535.0,
+        493.0
+      ],
+      "eye_R_sclera": [
+        362.0,
+        468.4
+      ],
+      "eye_L_sclera": [
+        510.5,
+        469.9
+      ],
+      "eye_R_iris": [
+        362.0,
+        468.4
+      ],
+      "eye_L_iris": [
+        510.5,
+        469.9
+      ],
+      "eye_R_highlight_main": [
+        358.5,
+        456.5
+      ],
+      "eye_L_highlight_main": [
+        501.0,
+        457.5
+      ],
+      "eye_R_highlight_sub": [
+        369.5,
+        475.5
+      ],
+      "eye_L_highlight_sub": [
+        489.5,
+        460.5
+      ],
+      "eye_R_starry": [
+        362.0,
+        468.4
+      ],
+      "eye_L_starry": [
+        510.5,
+        469.9
+      ],
+      "eye_R_alt_surprised": [
+        362.0,
+        468.4
+      ],
+      "eye_L_alt_surprised": [
+        510.5,
+        469.9
+      ],
+      "eye_R_alt_cry": [
+        362.0,
+        468.4
+      ],
+      "eye_L_alt_cry": [
+        510.5,
+        469.9
+      ],
+      "eye_R_alt_heart": [
+        362.0,
+        468.4
+      ],
+      "eye_L_alt_heart": [
+        510.5,
+        469.9
+      ],
+      "eye_R_alt_money": [
+        362.0,
+        468.4
+      ],
+      "eye_L_alt_money": [
+        510.5,
+        469.9
+      ],
+      "eye_R_closed": [
+        362.0,
+        468.4
+      ],
+      "eye_L_closed": [
+        510.5,
+        469.9
+      ],
+      "mouth_cavity": [
+        436.0,
+        499.2
+      ],
+      "mouth_tongue": [
+        436.0,
+        512.0
+      ],
+      "mouth_pout": [
+        436.0,
+        499.2
+      ],
+      "mouth_closed": [
+        436.0,
+        499.2
+      ],
+      "mouth_alt_cry_wavy": [
+        436.0,
+        499.2
+      ],
+      "mouth_alt_feast_drool": [
+        436.0,
+        499.2
+      ],
+      "brow_R": [
+        367.0,
+        411.5
+      ],
+      "brow_L": [
+        508.0,
+        412.0
+      ],
+      "headdress_top_hat": [
+        490.0,
+        388.9
+      ],
+      "prop_golden_onigiri": [
+        722.0,
+        528.4
+      ],
+      "prop_trophy": [
+        722.5,
+        534.2
+      ],
+      "prop_void_sweat": [
+        612.0,
+        445.5
+      ],
+      "prop_matsuri_fan": [
+        751.2,
+        509.0
+      ],
+      "prop_cheer_glowstick": [
+        755.0,
+        503.8
+      ],
+      "prop_headband_ganbatte": [
+        442.5,
+        336.9
+      ],
+      "prop_feast_rice_chopsticks": [
+        716.5,
+        541.5
+      ],
+      "prop_hana_onigiri_snack": [
+        722.5,
+        529.3
+      ],
+      "prop_full_tea_cup": [
+        720.5,
+        539.0
+      ],
+      "prop_party_popper": [
+        725.8,
+        501.8
+      ],
+      "prop_party_shades": [
+        436.0,
+        467.0
+      ],
+      "prop_floating_hearts_notes": [
+        676.0,
+        364.0
+      ],
+      "prop_glowstick_R": [
+        131.0,
+        463.4
+      ],
+      "prop_glowstick_L": [
+        733.0,
+        466.2
+      ],
+      "prop_feast_bowl_plain": [
+        724.5,
+        552.6
+      ]
+    },
+    "anchors": {
+      "headPivot": [
+        432.2,
+        552.1
+      ],
+      "neckPivot": [
+        432.2,
+        580.1
+      ],
+      "mouthCenter": [
+        436.0,
+        499.2
+      ],
+      "eyeLCenter": [
+        510.5,
+        469.9
+      ],
+      "eyeRCenter": [
+        362.0,
+        468.4
+      ]
+    }
+  },
+  "reachEnvelopes": {
+    "wave": [
+      139.0,
+      161.0
+    ],
+    "thumbsup": [
+      117.0,
+      139.0
+    ],
+    "cheer": [
+      127.0,
+      149.0
+    ],
+    "idle": [
+      178.0,
+      200.0
+    ],
+    "finger_heart": [
+      128.0,
+      150.0
+    ],
+    "mini_heart": [
+      128.0,
+      150.0
+    ]
+  }
+}
