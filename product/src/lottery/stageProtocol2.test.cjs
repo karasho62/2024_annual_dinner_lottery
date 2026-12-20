@@ -454,3 +454,203 @@ test("late tracking after renderer loss cannot repopulate cleared telemetry", as
   assert.equal(lost.activeFaceCue, "");
   assert.equal(lost.micLocked, undefined);
 });
+
+// The auto-probe clock starts when the parent requests the iframe. The
+// character's local 1.4s atlas budget starts after Studio has mounted.
+async function coldProjection() {
+  let time = 0;
+  const stage = await mountedProjection({ ready: false, now: () => time });
+  const { timers, iframe } = stage;
+  const posted = [], targets = [], configs = [], reloads = [];
+  iframe.contentWindow.postMessage = m => {
+    posted.push(m.type);
+    targets.push(m.stageInstance);
+    if (m.type === "AVATAR_STAGE_CONFIG") configs.push(m);
+  };
+  Object.defineProperty(iframe, "src", { set(value) { reloads.push([time, value]); } });
+  const seek = at => { time = at; };
+  const timeout = delay => [...timers].find(h => h.kind === "timeout" && h.delay === delay);
+  const fire = (delay, at) => {
+    seek(at);
+    const h = timeout(delay);
+    assert.ok(h, "missing probe at " + at + " after " + delay);
+    timers.delete(h);
+    h.callback();
+  };
+  const renew = async at => {
+    seek(at);
+    [...timers].find(h => h.kind === "interval" && h.delay === 250).callback();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stage.projection.owns(), true);
+  };
+  const mount = at => { seek(at); stage.studioMessage("AVATAR_STAGE_MOUNT"); };
+  return { ...stage, seek, fire, timeout, renew, mount, posted, targets, configs, reloads };
+}
+
+test("late Studio mount gets one bounded atlas fallback without aborting its first draw", async t => {
+  const h = await coldProjection();
+  t.after(() => h.projection.destroy());
+  h.mount(3250);
+  h.mount(3360);
+  await h.renew(3480);
+  h.fire(3700, 3700);
+  assert.deepEqual(h.posted, ["AVATAR_STAGE_PING"]);
+  const deferred = h.timeout(1550);
+  assert.ok(deferred);
+  h.seek(4720);
+  h.studioMessage("AVATAR_STAGE_READY");
+  assert.equal(h.timers.has(deferred), false);
+  deferred.callback();
+  assert.equal(h.posted.filter(id => id === "AVATAR_STAGE_RETRY").length, 0);
+  assert.equal((await h.drainPresence()).rigReady, true);
+  assert.deepEqual(h.reloads, []);
+});
+
+test("late mount never moves the 6.5s reload or the 9.3s final warning", async t => {
+  const h = await coldProjection();
+  t.after(() => h.projection.destroy());
+  h.mount(3200);
+  await h.renew(3500);
+  h.fire(3700, 3700);
+  h.mount(4640);
+  h.fire(1500, 5400); // Delayed timer. Deduct the actual elapsed time.
+  assert.deepEqual(h.posted, ["AVATAR_STAGE_PING", "AVATAR_STAGE_RETRY"]);
+  assert.deepEqual(h.targets, [undefined, "studio"]); // Ignore this retry if the child navigates during delivery.
+  await h.renew(5800);
+  h.fire(1100, 6500);
+  assert.deepEqual(h.reloads, [[6500, defaultUrl]]);
+  await h.renew(7800);
+  h.fire(2800, 9300);
+  assert.match((await h.drainPresence()).warning, /尚未收到飯糰首幀/);
+});
+
+test("a replacement Studio never receives the previous instance's deferred retry", async t => {
+  const h = await coldProjection();
+  t.after(() => h.projection.destroy());
+  h.mount(3500);
+  h.fire(3700, 3700);
+  await h.renew(4120);
+  h.seek(5200);
+  h.window.emit("message", {
+    source: h.iframe.contentWindow, origin: new URL(defaultUrl).origin,
+    data: { type: "AVATAR_STAGE_MOUNT", protocol: 2, role: "stage_primary",
+      characterId: "onigiri_mc", externalAudio: true, stageInstance: "new" }
+  });
+  h.mount(5450); // Superseded instance tries to report a late mount.
+  h.fire(1800, 5500);
+  assert.deepEqual(h.posted, ["AVATAR_STAGE_PING"]);
+  h.fire(1000, 6500);
+  assert.deepEqual(h.reloads, [[6500, defaultUrl]]);
+});
+
+test("an overdue mount timer goes directly to reload without a stale retry", async t => {
+  const h = await coldProjection();
+  t.after(() => h.projection.destroy());
+  h.mount(3600);
+  h.fire(3700, 3700);
+  await h.renew(4200);
+  h.fire(1900, 6510);
+  assert.deepEqual(h.posted, ["AVATAR_STAGE_PING", "AVATAR_STAGE_PING"]);
+  assert.deepEqual(h.reloads, [[6510, defaultUrl]]);
+});
+
+test("absent, early, untrusted and failed mounts keep the existing probe schedule", async t => {
+  for (const reason of ["absent", "early", "foreign", "failed"]) {
+    const h = await coldProjection();
+    t.after(() => h.projection.destroy());
+    if (reason === "early") h.mount(400);
+    if (reason === "foreign") {
+      h.seek(3450);
+      h.window.emit("message", {
+        source: h.iframe.contentWindow, origin: "https://unrelated.invalid",
+        data: { type: "AVATAR_STAGE_MOUNT", protocol: 2, role: "stage_primary",
+          characterId: "onigiri_mc", externalAudio: true, stageInstance: "other" }
+      });
+    }
+    if (reason === "failed") {
+      h.mount(3300);
+      h.studioMessage("AVATAR_STAGE_NOT_READY", "error", { detail: "rig-load-failed" });
+      h.mount(3500);
+    }
+    h.fire(3700, 3700);
+    assert.deepEqual(h.posted, ["AVATAR_STAGE_PING", "AVATAR_STAGE_RETRY"], reason);
+    assert.deepEqual(h.targets, [undefined, undefined], reason);
+    assert.ok(h.timeout(2800));
+  }
+});
+
+test("lease expiry, manual retry, teardown and unmount discard a pending retry", async t => {
+  for (const reason of ["expired", "operator", "destroy", "unmount"]) {
+    const h = await coldProjection();
+    t.after(() => h.projection.destroy());
+    h.mount(3150);
+    h.fire(3700, 3700);
+    const timer = h.timeout(1450);
+    assert.ok(timer);
+    h.seek(4120);
+    if (reason === "operator") {
+      h.send({ type: "operator", action: "retry-rig" });
+      assert.deepEqual(h.reloads, [[4120, defaultUrl]]);
+      assert.ok(h.timeout(3700));
+    } else if (reason === "destroy") h.projection.destroy();
+    else if (reason === "unmount") h.projection.embed("");
+    if (reason === "expired") {
+      h.fire(1450, 5150);
+      assert.equal(h.projection.owns(), false);
+    } else {
+      assert.equal(h.timers.has(timer), false);
+      timer.callback();
+    }
+    assert.equal(h.posted.includes("AVATAR_STAGE_RETRY"), false, reason);
+  }
+});
+
+test("automatic reload retires the old Studio before it can acknowledge a queued ping", async t => {
+  for (const recovery of ["none", "mount", "ready", "unloading"]) {
+    const h = await coldProjection();
+    t.after(() => h.projection.destroy());
+    h.mount(3250);
+    await h.renew(3500);
+    h.fire(3700, 3700);
+    h.fire(1550, 5250);
+    await h.renew(5850);
+    // This test has only a fake postMessage sink, no browser or devices.
+    h.projection.sync({ avatar: { enabled: true }, director: { mode: "upper" }, showSeq: 1 });
+    h.send({ type: "operator", action: "reconnect-camera", mode: "upper" });
+    h.fire(1250, 6500);
+    assert.match((await h.drainPresence()).warning, /角色重新載入/);
+    assert.deepEqual(h.reloads, [[6500, defaultUrl]]);
+
+    // The WindowProxy survives a navigation. These messages still match
+    // the source and origin, but belong to the document being replaced.
+    h.seek(6501);
+    h.studioMessage("AVATAR_STAGE_READY");
+    if (recovery === "unloading") h.studioMessage("AVATAR_STAGE_NOT_READY", "unloading");
+    h.mount(6505);
+    assert.equal(h.posted.includes("AVATAR_STAGE_CONFIG"), false, recovery);
+    assert.ok(h.timeout(2800), recovery);
+    const fresh = type => h.window.emit("message", {
+      source: h.iframe.contentWindow, origin: new URL(defaultUrl).origin,
+      data: { type, protocol: 2, role: "stage_primary",
+        characterId: "onigiri_mc", externalAudio: true, stageInstance: "fresh" }
+    });
+    if (recovery !== "none") {
+      h.seek(6990);
+      fresh("AVATAR_STAGE_MOUNT");
+    }
+    await h.renew(7800);
+    if (recovery === "ready") {
+      h.seek(8010);
+      fresh("AVATAR_STAGE_READY");
+      assert.equal(h.timeout(2800), undefined);
+      assert.equal((await h.drainPresence()).rigReady, true);
+      assert.equal(h.targets[h.posted.indexOf("AVATAR_STAGE_CONFIG")], "fresh");
+      assert.equal(h.configs.some(c => c.startCamera), false);
+    } else {
+      h.fire(2800, 9300);
+      const state = await h.drainPresence();
+      assert.equal(state.rigReady, false);
+      assert.match(state.warning, /尚未收到飯糰首幀/);
+    }
+  }
+});

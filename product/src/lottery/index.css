@@ -811,7 +811,9 @@ button {
   min-width: 0;
   max-width: none;
   transform-origin: center bottom;
-  transition: transform .28s cubic-bezier(.22, 1, .36, 1), filter .28s ease;
+  /* Apply the speaker glow once. Interpolating the filter can stall
+     compositing during the first spoken name, including the MC iframe. */
+  transition: transform .28s cubic-bezier(.22, 1, .36, 1);
 }
 
 .winner-card.is-speaking-highlight {

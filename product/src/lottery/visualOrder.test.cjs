@@ -22,7 +22,7 @@ const opening = {
 const wave = { expression:"amused", props:{prop_trophy:true}, replaceGesture:true,
   motionPreset:"greet_wave", keyframes:[{t:0},{t:1}], durationMs:1000 };
 
-async function projection(runs = [[120,660],[920,2060]], isVideoQuiet) {
+async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {}) {
   const posts = [], reports = [], callbacks = {}, sources = [], presences = [];
   let now = 0, seq = 0, uuid = 0, raf, release, panicEvents = 0;
   const gate = new Promise(done => { release = done; });
@@ -69,7 +69,8 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet) {
         assert.equal(url,"/api/stage/presence");
         presences.push(JSON.parse(options.body));
       }
-      return { ok:true, json:()=>({primary:true, instanceId:"server", seq:0, leaseMs:5200, accepted:true}) };
+      const result = typeof lease === "function" ? lease(presences,callbacks) : lease;
+      return { ok:true, json:()=>({primary:true, instanceId:"server", seq:0, leaseMs:5200, accepted:true, ...result}) };
     }
   };
   vm.runInNewContext(source("mcAudio.js")+"\n"+source("projection.js"), context);
@@ -83,9 +84,10 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet) {
   await settle();
   stage.sync({avatar:{enabled:true},director:role});
   stage.embed(origin+"/");
+  let instance = "rig";
   const rig = (type, status) => callbacks.message({ source:iframe.contentWindow, origin, data:{
     type, status, protocol:2, role:"stage_primary", characterId:"onigiri_mc",
-    externalAudio:true, stageInstance:"rig"
+    externalAudio:true, stageInstance:instance
   }});
   const restore = () => rig("AVATAR_STAGE_READY");
   restore();
@@ -95,6 +97,11 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet) {
   })});
   return {
     stage, posts, reports, sources, presences,
+    health(online) {
+      stage.sync({avatar:{enabled:true,online},director:role});
+      stage.embed(online ? origin+"/" : "");
+      if (online) { instance += "-new"; restore(); }
+    },
     panicEvents:()=>panicEvents, send, restore,
     rig,
     lose:()=>rig("AVATAR_STAGE_NOT_READY","context-lost"),
@@ -106,6 +113,126 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet) {
     configs:()=>posts.filter(m=>m.type==="AVATAR_STAGE_CONFIG")
   };
 }
+
+test("only a fresh lease can return the operator wardrobe, never an old cue or camera request", async () => {
+  const operatorPose = { props: wave.props, poseIntent: { source:"operator", ids:["prop_trophy"] },
+    playbackRevision:"session", seq:0, instanceId:"server", leaseId:23,
+    keyframes:wave.keyframes, motionPreset:"never", startCamera:true };
+  for (const stale of [null, {leaseId:22}, {instanceId:"stale"}, {seq:99},
+    {poseIntent:{source:"cue", ids:["prop_trophy"]}}]) {
+    const h = await projection(undefined, undefined, { leaseId:23, operatorPose:{ ...operatorPose, ...stale } });
+    assert.ok(h.presences[0].poseSnapshot);
+    const restored = h.configs().at(-1);
+    assert.equal(!!restored.props?.prop_trophy, !stale);
+    assert.equal(!!restored.poseIntent, !stale);
+    assert.ok(!restored.motionPreset && !restored.keyframes && !restored.startCamera);
+  }
+});
+
+test("a Studio health outage on the same lease keeps only the latest static operator choice", async () => {
+  for (const duringOutage of ["unchanged","replace","clear","stop","noRig"]) {
+    const h = await projection(undefined, undefined, { leaseId:23 });
+    const intent = {source:"operator",ids:["prop_trophy"]};
+    h.config({...wave,poseIntent:intent,startCamera:true});
+    h.health(false);
+    const next = duringOutage === "replace" ? ["prop_party_shades"] : [];
+    if (duringOutage === "replace" || duringOutage === "clear") {
+      h.config({replaceGesture:true,props:{prop_party_shades:!!next.length},poseIntent:{source:"operator",ids:next}});
+    } else if (duringOutage === "stop") h.send("stop",{});
+    else if (duringOutage === "noRig") h.config({noRig:true});
+    h.health(true);
+    const restored = h.configs().at(-1);
+    assert.equal(restored.stageInstance,"rig-new");
+    assert.deepEqual(restored.poseIntent?.ids, duringOutage === "unchanged" ? intent.ids :
+      ["clear","replace"].includes(duringOutage) ? next : undefined, duringOutage);
+    assert.equal(!!restored.props?.prop_trophy, duringOutage === "unchanged");
+    assert.ok(!restored.keyframes && !restored.motionPreset && !restored.startCamera);
+    assert.equal(h.starts().length,0);
+  }
+});
+
+test("a wardrobe change ahead of the first grant discards the stale snapshot and rechecks after acquiring", async () => {
+  for (const removed of [false, true]) {
+    const h = await projection(undefined, undefined, (presences, callbacks) => {
+      const first = presences.length === 1;
+      const request = presences.at(-1);
+      if (first) callbacks.mc({data:JSON.stringify({stageId:request.stageId,instanceId:"server",seq:1,
+        type: removed ? "stop" : "config",config:{...wave,startCamera:true}})});
+      const seq = first ? 0 : 1;
+      const id = first ? "prop_trophy" : "prop_party_shades";
+      const operatorPose = request.poseSnapshot && (first || !removed) ? {
+        props:{[id]:true},poseIntent:{source:"operator",ids:[id]},seq,leaseId:23,
+        playbackRevision:"session",instanceId:"server",startCamera:true,motionPreset:"greet_wave"
+      } : undefined;
+      return {leaseId:23,seq,operatorPose};
+    });
+    await settle();
+    assert.ok(h.presences[1]?.poseSnapshot);
+    assert.ok(h.configs().every(m=>!m.props?.prop_trophy && !m.startCamera && !m.motionPreset));
+    assert.equal(!!h.configs().at(-1).props?.prop_party_shades,!removed);
+    assert.equal(h.starts().length,0);
+  }
+});
+
+test("a cue and appearance edits preserve explicit hands across restoration without replay", async () => {
+  const h = await projection();
+  const intent = { source:"operator", ids:["prop_trophy"] };
+  h.config({ ...wave, poseIntent:intent });
+  h.play({ poseIntent:{ source:"cue", ids:["prop_matsuri_fan"] } });
+  await h.release();
+  assert.equal(h.starts()[0].poseIntent.source,"cue");
+  assert.ok(h.starts()[0].props.prop_matsuri_fan);
+  h.config({expression:"happy",leftEye:"heart"});
+  h.lose();
+  h.restore();
+  const restored = h.configs().at(-1);
+  assert.deepEqual(restored.props,wave.props);
+  assert.deepEqual(restored.poseIntent,intent);
+  assert.ok(!restored.keyframes && !restored.motionPreset && !restored.startCamera);
+  h.step(100);
+  assert.ok(h.starts().at(-1).rejoin);
+  assert.equal(h.starts().at(-1).poseIntent,undefined);
+  h.send("stop",{keepWardrobe:true});
+  assert.equal(h.posts.at(-1).keepWardrobe,true);
+  h.lose();
+  h.restore();
+  assert.deepEqual(h.configs().at(-1).poseIntent,intent);
+  h.send("stop",{});
+  h.lose();
+  h.restore();
+  assert.equal(h.configs().at(-1).poseIntent, undefined);
+});
+
+test("name recovery keeps the same operator snapshot and uses the newest explicit clear", async () => {
+  const h = await projection();
+  h.config({...wave,poseIntent:{source:"operator",ids:["prop_trophy"]}});
+  h.play({nameReading:true,phrase:null,props:{arm_L:true,arm_R:true},
+    poseIntent:{source:"cue",ids:[]},motionPreset:"name_read"});
+  await h.release();
+  h.lose();
+  h.config({wardrobeOnly:true,replaceGesture:true,props:{arm_L:true,arm_R:true,prop_trophy:false},
+    poseIntent:{source:"operator",ids:[]}});
+  h.restore();
+  const back = h.configs().at(-1);
+  assert.ok(back.holdForName);
+  assert.deepEqual(back.poseIntent,{source:"operator",ids:[]});
+  assert.equal(back.props.prop_trophy,false);
+  h.sources[0].onended();
+  await settle();
+  assert.equal(h.configs().at(-1).holdForName,false);
+});
+
+test("legacy static patches survive intervening cues without making transient choices sticky", async () => {
+  const h = await projection();
+  h.config({replaceGesture:true,props:outfit});
+  h.play();
+  await h.release();
+  h.config(wave);
+  h.lose();
+  h.restore();
+  assert.deepEqual(h.configs().at(-1).props,outfit);
+  assert.equal(h.configs().at(-1).poseIntent,undefined);
+});
 
 test("a later emotion survives loading without losing decoded gestures or mouth marks", async () => {
   const h = await projection();

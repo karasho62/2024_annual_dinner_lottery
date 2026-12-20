@@ -94,6 +94,11 @@ jobs:
             /scripts/onigiri_mc_v21_manifest.json
             /scripts/onigiri_mc_v22_manifest.json
             /scripts/onigiri_mc_v23_manifest.json
+            /scripts/onigiri_mc_v24_manifest.json
+            /scripts/onigiri_rig_v24.py
+            /scripts/onigiri_arm_atlas.py
+            /scripts/test_onigiri_rig_v24.py
+            /scripts/requirements-rig-v24.txt
             /scripts/requirements-rig.txt
             /scripts/pa_latency.py
             /scripts/test_pa_latency.py
@@ -167,6 +172,7 @@ jobs:
           ONIGIRI_RENDER_BRIDGE_TEST=1 python -B -X utf8 server/scripts/test_render_voice.py
           ONIGIRI_RENDER_BRIDGE_TEST=1 python -B -X utf8 -m unittest server/scripts/test_render_voice_gpu.py server/scripts/test_align_visemes.py
           python -B scripts/test_onigiri_mc_rig.py
+          python -B -X utf8 scripts/test_onigiri_rig_v24.py
           python -B scripts/test_pa_latency.py
           python -B scripts/test_pose_panel.py
           python -B -X utf8 -m unittest scripts/test_rehearsal_helpers.py scripts/test_rig_verify_hardening.py

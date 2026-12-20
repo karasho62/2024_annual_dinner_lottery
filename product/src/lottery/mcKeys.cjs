@@ -34,7 +34,8 @@ function cueAllowed(state, cmd) {
   const d = state?.director;
   if (!d || ["video", "human"].includes(d.mode) || !state.avatar?.enabled || state.avatar.suppressedByVideo || state.video?.active ||
       state.videos?.active?.active || d.stage?.connected === false) return false;
-  if (cmd.action === "set-expression") return !d.noRig && !d.studioDisabled && !d.readingName && d.active?.kind !== "name";
+  if (cmd.action === "set-expression") return !d.noRig && !d.studioDisabled && state.avatar.slotOverride !== "hidden" &&
+    (cmd.wardrobe === true || (!d.readingName && d.active?.kind !== "name"));
   return true;
 }
 

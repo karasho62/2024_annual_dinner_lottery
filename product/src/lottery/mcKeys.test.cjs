@@ -66,4 +66,8 @@ test("silent modes, panic and film keep shortcuts within the current route", () 
   }
   const fallback = {...stage,director:{mode:"audio",noRig:true}};
   assert.ok(cueAllowed(fallback,card) && !cueAllowed(fallback,pose));
+  const wardrobe = { action:"set-expression", wardrobe:true };
+  assert.ok(cueAllowed({...stage,director:{readingName:true}}, wardrobe));
+  assert.equal(cueAllowed({...stage,avatar:{enabled:true,slotOverride:"hidden"}}, wardrobe),false);
+  assert.equal(cueAllowed(fallback, wardrobe),false);
 });

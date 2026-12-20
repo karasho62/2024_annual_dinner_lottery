@@ -136,13 +136,13 @@ function mount(root) {
           <details class="mc-cheat-sheet" id="mc-cheat-sheet">
             <summary>真人手勢與表情聯動對照表</summary>
             <p>預設純黑骨架。架機才切原畫面，調好立即返回。收合、退出鏡頭模式、斷線或急停會重設為純黑骨架。</p>
-            <p>面捕跟隨頭、眼眉及嘴型，上半身加軀幹和雙臂，全身再加重心和雙腳。關閉聯動仍會連續跟隨，停用離散手勢與彩蛋。切換聯動不會開啟或重啟鏡頭。</p>
+            <p>面捕跟隨頭、眼眉及嘴型，上半身加軀幹和雙臂，全身再加重心和雙腳。收合骨架監察不影響追蹤。關閉聯動仍會跟隨腕位，停用自動換手勢與彩蛋。切換聯動不會開啟或重啟鏡頭。</p>
             <table>
-              <caption>上半身／全身 · 穩定保持約 0.28s，須有連續新鮮觀測。雙手合體優先，比耶優先於舉拳。</caption>
+              <caption>上半身／全身 · 手勢穩定約 0.3 秒。導播指定的手持道具優先，雙手空出才合手。比耶優先於舉拳。</caption>
               <thead><tr><th>手勢</th><th>動作要領</th><th>角色反應</th></tr></thead>
               <tbody>
                 <tr><th>🍙 雙手三角飯糰</th><td>胸前指尖碰頂，拇指平接</td><td>三角手、星芒眼，嘴型自由。鎖麥時停用</td></tr>
-                <tr><th>🫶 雙手空心大比心</th><td>指尖拱起，拇指向下相接</td><td>愛心眼、飄浮愛心音符。鎖麥改左手比心</td></tr>
+                <tr><th>🫶 雙手空心大比心</th><td>指尖拱起，拇指向下相接</td><td>愛心眼、飄浮愛心音符。鎖麥時可用空出的左手比心</td></tr>
                 <tr><th>🫰 單手手指比心</th><td>拇指食指交叉，其餘收攏</td><td>左手比心、愛心眼</td></tr>
                 <tr><th>👍👍 雙手比讚</th><td>雙拇指豎起</td><td>雙手比讚、笑眼臉紅</td></tr>
                 <tr><th>👍 單手比讚</th><td>單側豎拇指</td><td>同側比讚、笑眼臉紅</td></tr>
@@ -152,10 +152,10 @@ function mount(root) {
                 <tr><th>👋 單手擺手</th><td>單掌張開過肩或揮動</td><td>同側擺手、自然表情</td></tr>
                 <tr><th>🙌 雙手歡呼</th><td>雙拳高舉過肩</td><td>雙臂歡呼、星芒眼</td></tr>
                 <tr><th>✊ 單手舉拳</th><td>單拳高舉過肩</td><td>同側應援、自然表情</td></tr>
-                <tr><th>😌 雙手放下</th><td>垂至肩下或新鮮觀測連續無手超過 1.2s</td><td>回待機，釋放手勢表情和愛心，還原合體時暫藏的道具</td></tr>
+                <tr><th>😌 雙手放下</th><td>合手時分開指尖和拇指，或放下雙手約 1.2 秒</td><td>空手回待機，結束自動表情與飄心。保留指定道具</td></tr>
               </tbody>
             </table>
-            <p>鎖麥只固定右手握麥，左手照常，放下後右手仍握麥。絕不收音或變聲。</p>
+            <p>預設主持握麥可讓位給手勢。「右手握麥鎖定」保護空出的右手，只影響造型。指定持物可再次點選撤下，同手換物會取代前一件。</p>
             <table>
               <caption>六種臉部表情適用所有鏡頭模式，放鬆後淡出。身體彩蛋限指定模式。</caption>
               <thead><tr><th>表情／動作</th><th>最短保持</th><th>角色反應</th></tr></thead>
@@ -170,7 +170,7 @@ function mount(root) {
                 <tr><th>🦘 全身原地跳躍</th><td>快速向上</td><td>禮帽彈起，落地回落</td></tr>
               </tbody>
             </table>
-            <p>導播手動操作的通道各有約 3 秒保護，其餘繼續跟隨。預錄語音及唸名全程接管嘴型（包括句間靜默），結束才恢復。唸名期間鎖定手動動作及道具。</p>
+            <p>手動姿勢約有 3 秒保護。導播指定的手持道具會持續保留。播音與唸名期間由聲音控制嘴型。唸名時維持主持姿勢，可改選或清空道具，讀完後套用最新選擇。</p>
           </details>
         </div>
       </section>
@@ -563,8 +563,17 @@ export function setupDirector({ root, state, request, refresh, error, control, s
     const active = Boolean(st.connected && a.enabled && !a.suppressedByVideo);
     const held = !!p?.needsReview;
     document.querySelectorAll('[data-action="avatar-cmd"][data-cmd="set-expression"], [data-facial-channel], #aimc-facial-reset').forEach(btn => {
-      btn.disabled = !cueAllowed(s, {action: "set-expression"});
-      btn.title = d.active?.kind === "name" ? "讀名期間維持原有姿勢" : "";
+      const wardrobe = btn.dataset.poseEdit === "toggle" || btn.dataset.clearProps === "true";
+      const reading = d.active?.kind === "name" || d.readingName;
+      btn.disabled = !cueAllowed(s, { action: "set-expression", wardrobe });
+      btn.title = reading ? wardrobe ? "讀完姓名後套用最新選擇" : "讀名期間維持原有姿勢" : "";
+      if (btn.dataset.poseEdit === "toggle") {
+        const ids = (btn.dataset.props || btn.dataset.prop || "").split(",");
+        const selected = ids.every(id => a.props?.includes(id));
+        btn.setAttribute("aria-pressed", String(selected));
+        btn.classList.toggle("btn-accent", selected);
+        btn.classList.toggle("btn-secondary", !selected);
+      }
     });
     const progress = p && p.next < p.total;
     const status = phaseLabel(s);

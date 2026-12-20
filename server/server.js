@@ -1246,6 +1246,11 @@ function createApp({
 
   apiRouter.post("/stage/presence", (req, res) => {
     const result = channel.presence(req.body || {});
+    if (result.primary && req.body?.poseSnapshot === true) {
+      const selection = director.wardrobeSnapshot();
+      if (selection) result.operatorPose = { ...selection, instanceId: result.instanceId,
+        leaseId: result.leaseId, seq: result.seq };
+    }
     res.status(result.ok ? 200 : 400).json(result);
   });
 

@@ -114,6 +114,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   const retired = new Set();
   let attempts = 0;
   let probeTimer;
+  let firstMountUntil;
   let recheckTimer;
   let cameraConfig = null;
   // Server sequence numbers order choices against the original play request,
@@ -121,6 +122,11 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   let faceSeq = 0;
   let poseSeq = 0;
   let lastVisual = {};
+  // Only the current primary's explicit wardrobe survives a renderer reload.
+  // Its complete table and its intent must always refer to the same command.
+  let operatorPose;
+  let refreshPose = false;
+  let pendingPoseEvent;
   let rigWarning = "";
   let preloadRequest = 0;
   let preloadTimer;
@@ -267,11 +273,18 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     return {
       ...(!keepFace && { personality: cue.personality, emotion: cue.emotion, expression: cue.expression }),
       motionPreset: cue.motionPreset, props, keyframes: phrase?.frames || directedFrames(cue),
+      ...(cue.poseIntent?.source === "cue" && { poseIntent: cue.poseIntent }),
       ...(!keepFace && { question: phrase?.question })
     };
   }
   function frame(cue, status, timeMs, durationMs, level, phrase) {
-    if (cue === rejoinCue && status !== "playing") rejoinCue = null;
+    if (cue === rejoinCue && status !== "playing") {
+      rejoinCue = null;
+      // The last sample may arrive before a recovered renderer can rejoin.
+      if (cue.nameReading && owns() && rigReady) {
+        post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: false });
+      }
+    }
     if (!owns() || cue.noRig) return;
     const acting = status === "started" ? beginVisual(cue, phrase) : null;
     if (!rigReady) return;
@@ -309,14 +322,19 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     post({ type: "AVATAR_AUDIO_FRAME", ...activeVisual, ...start, status, timeMs, durationMs, level });
     if (status !== "started" && status !== "playing") activeVisual = null;
   }
-  function stopVisual(stopCamera, { panic = false } = {}) {
+  function stopVisual(stopCamera, { panic = false, keepWardrobe = false } = {}) {
     if (stopCamera) stopPreview("stopped");
     activeVisual = null;
     rejoinCue = null;
     cameraConfig = null;
     faceSeq = poseSeq = 0;
     lastVisual = {};
-    post({ type: "AVATAR_STAGE_STOP", seq: ++localSeq, stopCamera, ...(panic ? { panic: true } : {}) });
+    if (!keepWardrobe || panic || stopCamera) {
+      operatorPose = undefined;
+      refreshPose = false;
+    }
+    post({ type: "AVATAR_STAGE_STOP", seq: ++localSeq, stopCamera,
+      ...(keepWardrobe && operatorPose && { keepWardrobe: true }), ...(panic ? { panic: true } : {}) });
     if (stopCamera) clearTracking();
   }
   function config(data, seq) {
@@ -333,20 +351,29 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       return;
     }
     if (seq) {
+      if (visual.poseIntent?.source === "operator" && Array.isArray(visual.poseIntent.ids) && visual.props) {
+        operatorPose = { props: visual.props, poseIntent: visual.poseIntent };
+        refreshPose = false;
+      } else if (!visual.poseIntent && visual.replaceGesture && !visual.motionPreset && !visual.keyframes?.length) {
+        operatorPose = visual.props ? { props: visual.props } : undefined;
+        refreshPose = false;
+      }
       // Keep only durable choices for READY. A nod, wave or wink issued
       // while the renderer is absent must not start when it returns.
       const transient = visual.motionPreset || visual.keyframes?.length;
       const { mode, personality, emotion, expression } = visual;
-      Object.assign(lastVisual, { mode, personality, emotion });
+      if (!visual.wardrobeOnly) Object.assign(lastVisual, { mode, personality, emotion });
       for (const key of ["leftEye", "rightEye", "mouth"]) {
         if (Object.hasOwn(visual, key)) lastVisual[key] = visual[key] ?? "inherit";
       }
-      faceSeq = seq;
-      if (!transient && expression !== "amused") lastVisual.expression = expression;
-      else delete lastVisual.expression;
+      if (!visual.wardrobeOnly) {
+        faceSeq = seq;
+        if (!transient && expression !== "amused") lastVisual.expression = expression;
+        else delete lastVisual.expression;
+      }
       if (visual.replaceGesture && (rigReady || !transient)) {
         poseSeq = seq;
-        if (transient) delete lastVisual.props;
+        if (transient || visual.poseIntent) delete lastVisual.props;
         else lastVisual.props = visual.props;
       }
     }
@@ -416,11 +443,13 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     const startCamera = !!cameraConfig && cameraConfig.mode === d.mode && cameraConfig.until > performance.now();
     cameraConfig = null;
     const av = latest.avatar;
+    const item = audio.active();
+    const reading = item && !item.done && item.cue.nameReading && !item.cue.silent &&
+      !item.cue.noRig && Number.isFinite(item.start);
     config({ mode: d.mode || "auto", autoGestureSwap: d.autoGestureSwap ?? true, micLocked: d.micLocked ?? false,
       leftEye: av.leftEye ?? "inherit", rightEye: av.rightEye ?? "inherit", mouth: av.mouth ?? "inherit",
       personality: d.personality, emotion: d.emotion,
-      ...lastVisual, startCamera });
-    const item = audio.active();
+      ...lastVisual, ...operatorPose, holdForName: !!reading, startCamera });
     if (item && !item.done && !item.cue.silent && !item.cue.noRig &&
         Number.isFinite(item.start)) rejoinCue = item.cue;
   }
@@ -428,14 +457,42 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     if (destroyed) return;
     clearTimeout(probeTimer);
     if (rigReady || !mounted || !owns()) return;
+    if (attempts === 0) firstMountUntil = undefined;
     if (++attempts > 3) {
       cameraConfig = null;
       markRig(false, "尚未收到飯糰首幀，可手動重試");
       return;
     }
     post({ type: "AVATAR_STAGE_PING" });
-    if (attempts === 2) post({ type: "AVATAR_STAGE_RETRY" });
-    if (attempts === 3) iframe.src = mounted;
+    if (attempts === 2) {
+      // A cold Studio can spend most of the first 3.7s compiling. A retry
+      // aborts its in-flight rig. Allow one local atlas fallback (1.4s)
+      // plus upload/registration time, without moving the reload deadline.
+      const now = performance.now();
+      const wait = Math.ceil((firstMountUntil ?? 0) - now);
+      if (wait > 0) {
+        const reloadAt = now + 2800;
+        const instance = stageInstance;
+        const deferred = setTimeout(() => {
+          if (deferred !== probeTimer || destroyed || rigReady || !mounted || !owns()) return;
+          const left = Math.ceil(reloadAt - performance.now());
+          if (left <= 0) return retry();
+          // The child can navigate again before this message arrives.
+          if (stageInstance === instance) post({ type: "AVATAR_STAGE_RETRY", stageInstance: instance });
+          probeTimer = setTimeout(retry, left);
+        }, wait);
+        probeTimer = deferred;
+        return;
+      }
+      post({ type: "AVATAR_STAGE_RETRY" });
+    }
+    if (attempts === 3) {
+      // Do not let a queued READY from the outgoing page cancel the last probe.
+      if (stageInstance) loseRenderer("角色重新載入，等候首幀");
+      forgetInstance();
+      frameLoaded = false;
+      iframe.src = mounted;
+    }
     probeTimer = setTimeout(retry, attempts === 1 ? 3700 : 2800);
   }
   function embed(url) {
@@ -457,6 +514,13 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       rigWarning = latest?.avatar?.online === false && !latest?.director?.noRig ? "Studio 未連線" : "";
       cameraConfig = null;
       lastVisual = {};
+      // A failed Studio health probe unloads the frame without releasing the
+      // projection lease. Keep only its last authorized static selection.
+      if (!primary || !online || isPanicked || latest?.avatar?.online !== false ||
+          !latest.avatar.enabled || latest.director?.noRig || latest.video?.active) {
+        operatorPose = undefined;
+        refreshPose = false;
+      }
     }
     iframe.src = url || "about:blank";
     if (url) retry();
@@ -498,9 +562,15 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       stageInstance = m.stageInstance;
       renderStalled = renderPaused = false;
     }
+    // Only the first validated mount can reserve time. A duplicate
+    // mount, stale instance or error must never extend the probe window.
+    if (m.type === "AVATAR_STAGE_MOUNT" && stageInstance && attempts === 1 && firstMountUntil === undefined) {
+      firstMountUntil = performance.now() + 2000;
+    }
     frameLoaded = true;
     if (m.type === "AVATAR_STAGE_READY") ready();
     if (m.type === "AVATAR_STAGE_NOT_READY") {
+      firstMountUntil = 0;
       loseRenderer(m.status === "context-lost" ? "角色畫面中斷，等候首幀" :
         m.status === "unloading" ? "角色重新載入，等候首幀" :
         m.status === "error" && typeof m.detail === "string" && /^[a-z-]{1,40}$/.test(m.detail)
@@ -652,6 +722,21 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     onOwner(false);
     emitTakeoverState();
   }
+  function recoverPose(r) {
+    const wardrobe = r.operatorPose;
+    if (isPanicked || !Number.isSafeInteger(r.seq) || wardrobe?.poseIntent?.source !== "operator" ||
+        wardrobe.instanceId !== epoch || wardrobe.leaseId !== leaseId ||
+        wardrobe.seq !== r.seq || r.seq < lastSeq || !Array.isArray(wardrobe.poseIntent.ids) ||
+        !wardrobe.props || typeof wardrobe.playbackRevision !== "string") return;
+    if (latest?.director?.playbackRevision && latest.director.playbackRevision !== wardrobe.playbackRevision) {
+      // The HTTP grant can overtake the stage-state refresh. Never display
+      // that response. Ask for a new snapshot on a later heartbeat.
+      refreshPose = true;
+      return;
+    }
+    operatorPose = { props: wardrobe.props, poseIntent: wardrobe.poseIntent };
+    if (rigReady) post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, ...operatorPose, wardrobeOnly: true });
+  }
   async function beat() {
     if (destroyed) return;
     expireManualClaim();
@@ -674,7 +759,9 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       if (stats.cameraActive && lastTrackingAt !== undefined && sentAt - lastTrackingAt > 2500) {
         Object.assign(stats, EMPTY_CUES);
       }
-      const r = await send("/api/stage/presence", { claim: true, instanceId: epoch, stats: {
+      const wantPose = !primary || refreshPose;
+      pendingPoseEvent = undefined;
+      const r = await send("/api/stage/presence", { claim: true, instanceId: epoch, ...(wantPose && { poseSnapshot: true }), stats: {
         ...stats, rigReady, selected, phase: phase(),
         warning: [document.hidden && "主投影分頁已隱藏，請切回舞台畫面", deviceWarning, stats.warning, rigWarning].filter(Boolean).join(" · ")
       } }, timeoutMs);
@@ -723,10 +810,17 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
         }
         epoch = r.instanceId;
         lastSeq = r.seq;
+        // A config/stop delivered ahead of a grant cannot be acted on without
+        // a lease. Fetch a fresh snapshot once authorized instead of replaying it.
+        refreshPose = !wantPose || (pendingPoseEvent?.instanceId === epoch && pendingPoseEvent.seq > lastSeq);
+        if (!refreshPose) recoverPose(r);
         onOwner(true, { manualTakeover: wasManual, delayedTakeover });
         emitTakeoverState();
         void devices();
         onRefresh();
+      } else if (wantPose && refreshPose && r.seq >= lastSeq) {
+        refreshPose = false;
+        recoverPose(r);
       }
     } catch {
       owns();
@@ -973,7 +1067,12 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
       if (primary) lose();
       return;
     }
-    if (!owns() || epoch !== m.instanceId) return;
+    if (!owns() || epoch !== m.instanceId) {
+      if (posting && (m.type === "config" || m.type === "stop")) {
+        pendingPoseEvent = { instanceId: m.instanceId, seq: m.seq };
+      }
+      return;
+    }
     lastSeq = m.seq;
     switch (m.type) {
       case "stop":
@@ -983,7 +1082,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
           void report(m, audio.quiet() && isVideoQuiet() ? "muted" : "mute-failed");
         } else {
           audio.cut();
-          stopVisual(false);
+          stopVisual(false, { keepWardrobe: m.keepWardrobe === true });
         }
         break;
       case "config":

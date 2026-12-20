@@ -166,6 +166,25 @@ class CompareInputsTests(unittest.TestCase):
         put(path, manifest)
         self.assertEqual(self.run_tool(self.b, 1)["changed"], ["dist", "rig", "whole"])
 
+    def test_armature_uses_only_the_fixed_sibling_and_known_modules(self):
+        for root in [self.a, self.b]:
+            studio = root.parent / "studio"
+            for name in tool.ARMATURE_MODULES:
+                put(studio / name, b"module")
+            character = studio / "public/characters/onigiri_mc"
+            model = json.loads((character / "rig.json").read_bytes())
+            model.update(version="2.4.0", armature={"schema": 1, "src": "../PRIVATE.png"})
+            put(character / "rig.json", model)
+            put(character / "armature.png", b"atlas")
+        self.reference_copy()
+        self.assertTrue(self.run_tool(self.b, 0)["ok"])
+        trial = self.b.parent / "studio"
+        put(trial / "public/characters/onigiri_mc/armature.png", b"changed atlas")
+        put(trial / "src/engine/armPass.ts", b"another compositor")
+        self.assertEqual(set(self.run_tool(self.b, 1)["changed"]), {"studio", "rig"})
+        (trial / "public/characters/onigiri_mc/armature.png").unlink()
+        self.assertEqual(self.run_tool(self.b, 2)["invalid"], "rig")
+
     def test_default_voice_page_matches_programme_and_explicit_v2_selects_only_v2(self):
         self.reference_copy()
         v2 = "artifacts/onigiri-voice-v2.html"

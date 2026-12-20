@@ -1585,6 +1585,112 @@ scenario("A10 only explicit pose controls clear old motion and never cut an audi
   assert.equal(h.view().active,null);
 });
 
+scenario("operator wardrobe persists through a cue and a lease change, and stop forgets it", t => {
+  const h = setup(t);
+  const choose = (props, extra = {}) => h.control("set-expression", { props, ...extra });
+  choose(["prop_trophy"]);
+  const pose = h.last("config").config;
+  assert.deepEqual(pose.poseIntent, { source: "operator", ids: ["prop_trophy"] });
+  h.control("set-expression", { leftEye: "closed" });
+  assert.equal(h.last("config").config.poseIntent, undefined);
+  choose([], { motionPreset: "name_nod" });
+  assert.deepEqual(h.last("config").config.poseIntent, { source: "cue", ids: [] });
+  assert.deepEqual(h.avatar().props, ["prop_trophy"]);
+  h.director.round("started", draw);
+  assert.deepEqual(h.last().poseIntent, { source: "cue", ids: ["prop_matsuri_fan"] });
+  h.channel.presence({ stageId: "main", release: true });
+  assert.equal(h.view().active, null);
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent, pose.poseIntent);
+  h.channel.presence({ stageId: "main" });
+  const snapshot = h.director.wardrobeSnapshot();
+  assert.deepEqual(snapshot.props, pose.props);
+  assert.equal(snapshot.playbackRevision, h.view().playbackRevision);
+  assert.ok(!snapshot.motionPreset && !snapshot.audioUrl && !snapshot.startCamera);
+  choose(["prop_glowstick_R"], { poseEdit: "toggle" });
+  choose(["prop_matsuri_fan"], { poseEdit: "toggle" });
+  assert.deepEqual(h.avatar().props, ["prop_glowstick_R", "prop_matsuri_fan"]);
+  choose(["prop_feast_bowl_plain"], { poseEdit: "toggle", motionPreset: "feast_chew" });
+  assert.deepEqual(h.avatar().props, ["prop_feast_bowl_plain"]);
+  choose(["prop_feast_bowl_plain"], { poseEdit: "toggle", motionPreset: "feast_chew" });
+  assert.deepEqual(h.avatar().props, []);
+  assert.equal(h.last("config").config.motionPreset, undefined);
+  choose(["arm_L_idle", "arm_R_idle"]);
+  choose(["prop_matsuri_fan"], { poseEdit: "toggle" });
+  assert.equal(h.last("config").config.props.arm_L_cheer, true);
+  choose(["prop_matsuri_fan"], { poseEdit: "toggle" });
+  assert.deepEqual(h.avatar().props.sort(), ["arm_L_idle", "arm_R_idle"]);
+  choose(["arm_R", "arm_L"]);
+  assert.equal(h.cmd("set-expression", { props: ["unknown"] }).ok, false);
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids, ["arm_R", "arm_L"]);
+  h.control("pause");
+  assert.equal(h.director.wardrobeSnapshot(), undefined);
+  assert.deepEqual(h.avatar().props, []);
+});
+
+scenario("a delayed wardrobe edit cannot cross a stopped route or repopulate an unrelated toggle", t => {
+  for (const route of ["audio", "human", "video", "clip", "hidden", "pause", "panic"]) {
+    const h = setup(t);
+    const edit = { props: ["prop_trophy"], poseEdit: "toggle" };
+    const old = { ...edit, ...playbackSnapshot(h) };
+    h.control("set-expression", { props: ["arm_R_wave"] });
+    if (route === "panic") {
+      h.control("panic-hide");
+      h.control("restore", { panicRevision: h.view().panicRevision });
+    } else if (route === "pause") h.control("pause");
+    else {
+      if (route === "clip") h.video(true);
+      else if (route === "hidden") h.control("set-slot", { slotOverride: "hidden" });
+      else h.mode(route);
+      const before = h.sent.length;
+      assert.equal(h.cmd("set-expression", edit).ok, false, route);
+      assert.equal(h.cmd("set-expression", { ...edit, ...playbackSnapshot(h) }).ok, false, route);
+      if (route === "clip") {
+        h.control("set-expression", { expression: "happy", props: ["prop_trophy"], motionPreset: "greet_wave" });
+        assert.equal(h.avatar().expression, "happy");
+      }
+      assert.deepEqual(h.avatar().props, []);
+      assert.equal(h.sent.length, before);
+      const whileBlocked = { ...edit, ...playbackSnapshot(h) };
+      if (route === "clip") h.video(false);
+      else if (route === "hidden") h.control("set-slot", { slotOverride: "" });
+      else h.mode("manual");
+      // A second console may have read the disabled state and only
+      // delivered its old gesture once the stage was visible again.
+      assert.equal(h.cmd("set-expression", whileBlocked).ok, false, route);
+    }
+    const before = h.sent.length;
+    assert.equal(h.cmd("set-expression", old).ok, false, route);
+    assert.deepEqual(h.avatar().props, []);
+    assert.equal(h.sent.length, before);
+    assert.equal(h.director.wardrobeSnapshot(), undefined);
+    h.control("set-expression", { ...edit, props: ["prop_party_shades"], ...playbackSnapshot(h) });
+    assert.deepEqual(h.avatar().props, ["prop_party_shades"]);
+    assert.deepEqual(h.last("config").config.poseIntent.ids, ["prop_party_shades"]);
+    assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids, ["prop_party_shades"]);
+  }
+});
+
+scenario("during a name only prop choices are queued and skipped gestures never arm", t => {
+  const h = setup(t);
+  h.page();
+  const name = h.last();
+  h.ack("started");
+  const before = h.avatar().expression;
+  for (const props of [["prop_golden_onigiri"], ["prop_trophy"], []]) {
+    h.control("set-expression", { props, expression: "cry" });
+    const config = h.last("config").config;
+    assert.deepEqual(config.poseIntent, { source: "operator", ids: props });
+    assert.equal(config.wardrobeOnly, true);
+    assert.ok(!config.expression && !config.motionPreset && !config.keyframes && !config.startCamera);
+    assert.equal(h.avatar().expression, before);
+    assert.equal(h.view().active.id, name.cueId);
+  }
+  assert.equal(h.events("play").length, 1);
+  h.ack("ended");
+  assert.equal(h.view().progress.completed, 1);
+  assert.deepEqual(h.director.wardrobeSnapshot().poseIntent.ids, []);
+});
+
 scenario("A10 a name keeps its pose through load and playback, then accepts the next manual gesture", t => {
   const h = setup(t);
   const photo = {expression:"happy", motionPreset:"photo", props:["arm_L_finger_heart","arm_R"]};

@@ -26,6 +26,9 @@ SOURCE_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_manifest.json")
 V21_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v21_manifest.json")
 V22_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v22_manifest.json")
 V23_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v23_manifest.json")
+V24_PROFILE = pathlib.Path(__file__).with_name("onigiri_mc_v24_manifest.json")
+# These profiles all contain exactly 68 products. The v2.4 companion is
+# built on a separately verified v2.3 pack, with its own 69th product.
 PROFILES = {
     "v2": SOURCE_PROFILE,
     "v2.1": V21_PROFILE,
@@ -1640,6 +1643,9 @@ def arm_override_files(root: pathlib.Path, expected: dict[str, dict], *,
 
 
 def validate_rig_invariants(rig_manifest: dict, pack_json: dict, *, profile: str = "v2") -> None:
+    if profile == "v2.4":
+        _companion().validate_fallback(rig_manifest, pack_json)
+        return
     ids = _validate_ids(rig_manifest, pack_json)
     if _dimensions(rig_manifest, "canvasWidth", "canvasHeight", "canvas") != (CANVAS_W, CANVAS_H):
         raise ValueError("Unexpected canvas size")
@@ -2217,6 +2223,9 @@ def validate_v23_arm_assets(root: pathlib.Path, rig_manifest: dict, *, max_pair_
 
 
 def _validate_manifest_consistency(profile: str, manifest_data: dict) -> None:
+    if profile == "v2.4":
+        _companion().validate_manifest(manifest_data)
+        return
     expected_profile = manifest_data.get("profile", "v2")
     if expected_profile != profile:
         raise ValueError(f"Manifest profile {expected_profile!r} does not match {profile!r}")
@@ -2280,6 +2289,8 @@ def _product_metadata(root: pathlib.Path) -> tuple[dict[str, str], dict[str, tup
     if {p.stem for p in _require_local_path(folder / "parts", "parts").glob("*.png")} != parts:
         raise ValueError("Layer files do not correspond to the rig")
     sizes = {"avatar.png": _dimensions(rig, "canvasWidth", "canvasHeight", "avatar.png")}
+    if rig.get("version") == "2.4.0":
+        sizes["armature.png"] = _companion().validate_model(rig.get("armature"))
     for part in sorted(rig["parts"], key=lambda p: p["id"]):
         rel = f"parts/{part['id']}.png"
         bounds = part.get("bounds")
@@ -2384,7 +2395,18 @@ def _publish_dir_exclusive(staging, out, exists_msg):
     _retry_locked(publish, staging, out)
 
 
+def _companion():
+    # Archived 2.0-2.3 kits do not have this module or the atlas dependencies.
+    if __package__:
+        from . import onigiri_rig_v24
+    else:
+        import onigiri_rig_v24
+    return onigiri_rig_v24
+
+
 def _load_profile(profile: str) -> tuple[dict, str]:
+    if profile == "v2.4":
+        return _companion().load_manifest(V24_PROFILE), PRODUCT_DIGEST_RGBA
     if profile not in PROFILES:
         raise ValueError(f"Unknown rig profile {profile!r}; expected one of {', '.join(sorted(PROFILES))}")
     manifest_data = json.loads(PROFILES[profile].read_text(encoding="utf-8"))
@@ -2398,6 +2420,8 @@ def _load_profile(profile: str) -> tuple[dict, str]:
 def verify_pack(target: pathlib.Path, *, profile: str = "v2.2") -> dict:
     """Verify an existing pack against the pinned profile without consulting private sources."""
     manifest, mode = _load_profile(profile)
+    if profile == "v2.4":
+        return _companion().verify(target, manifest)
     target = _require_local_path(target, "verify target").resolve(strict=True)
     rig, pack = _read_pack(target)
     validate_rig_invariants(rig, pack, profile=profile)
@@ -2431,6 +2455,9 @@ def build(source: pathlib.Path, output: pathlib.Path, reference: pathlib.Path | 
           *, backup_sources: bool = False, qa: bool = False, profile: str = "v2",
           arm_overrides_dir: pathlib.Path | None = None) -> dict:
     manifest_data, digest_mode = _load_profile(profile)
+    if profile == "v2.4":
+        return _companion().build(manifest_data, source, output, reference, arm_overrides_dir,
+                                  backup_sources=backup_sources, qa=qa)
     profile_path = PROFILES[profile]
     arms_subdir = "v23_arms" if profile == "v2.3" else "v22_arms"
     default_arms_rel = DEFAULT_V23_ARMS_REL if profile == "v2.3" else DEFAULT_V22_ARMS_REL
@@ -2544,10 +2571,13 @@ def _run_cli() -> int:
                         help="New isolated directory. Never point at the live Studio.")
     action.add_argument("--verify", type=pathlib.Path, help="Read-only verification of an existing pack root")
     parser.add_argument("--arm-overrides-dir", type=pathlib.Path,
-                        help="Directory of arm override PNGs (14 for v2.2, 15 for v2.3)")
+                        help="Directory of arm override PNGs (14 for v2.2, 15 for v2.3 and v2.4)")
     parser.add_argument("--reference-root", type=pathlib.Path, help="Read-only Studio checkout to compare")
-    parser.add_argument("--profile", choices=sorted(PROFILES), default="v2",
-                        help="Rig profile for build or verification (default: v2)")
+    choices = sorted(PROFILES)
+    if V24_PROFILE.is_file():
+        choices.append("v2.4")
+    parser.add_argument("--profile", choices=choices, default="v2",
+                        help="v2.4 rebuilds the 2.3 fallback, then adds the armature from artifacts/ next to the input root")
     parser.add_argument("--backup-sources", action="store_true", help="Include a private offline rebuild kit")
     parser.add_argument("--qa", action="store_true", help="Also render a contact sheet inside the output")
     args = parser.parse_args()
@@ -2568,7 +2598,8 @@ def _run_cli() -> int:
             return 1
         print(f"Rebuild failed. Do not deploy this directory. {err}", file=sys.stderr)
         return 1
-    print(f"Verified 35 source layers, 65 parts, 15 props, avatar, rig and pack (profile {args.profile}). See verified-rig.json.")
+    extra = ", armature (69 products)" if args.profile == "v2.4" else ""
+    print(f"Verified 35 source layers, 65 parts, 15 props, avatar, rig and pack{extra} (profile {args.profile}). See verified-rig.json.")
     return 0
 
 

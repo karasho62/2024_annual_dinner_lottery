@@ -112,7 +112,7 @@ function registerShutdown(app, server) {
   process.stdin.resume();
 }
 
-async function prepareFixture(folder, {demoVoices = false, demoBackup = false, demoWhole = false, demoExtra = false, demoAuto = false} = {}) {
+async function prepareFixture(folder, {demoVoices = false, demoBackup = false, demoWhole = false, demoExtra = false, demoAuto = false, visualOrder = false} = {}) {
   assert(!demoAuto || demoExtra, "Automatic playback requires the extended rehearsal");
   assert(!demoExtra || demoWhole, "Extended playback requires the whole-phrase rehearsal");
   assert(!demoBackup || demoVoices, "Spoken backup needs the matching synthetic demo");
@@ -145,6 +145,7 @@ async function prepareFixture(folder, {demoVoices = false, demoBackup = false, d
     const roles = base.voiceIds.flatMap(voiceId => [
       { voiceId }, { voiceId, personality:"warm", emotion:"happy" },
       { voiceId, personality:"lively", emotion:"happy" },
+      ...(visualOrder ? [{ voiceId, personality:"lively", emotion:"excited" }] : []),
       { voiceId, personality:"warm", emotion:"neutral" }
     ]);
     if (demoBackup) {
@@ -203,7 +204,7 @@ async function boot() {
     ...(suite === "crew" || whole ? {demoBackup:true} : {}),
     ...(whole ? {demoWhole:true} : {}), ...(suite === "whole-extra" || recordExtra || automatic ? {demoExtra:true} : {}),
     ...(automatic ? {demoAuto:true} : {})} : null;
-  const { dataDir, cacheDir } = await prepareFixture(folder, rehearsal || {});
+  const { dataDir, cacheDir } = await prepareFixture(folder, rehearsal || { visualOrder: suite === "visual_order" });
   assert(["auto", "cpu"].includes(inference));
   process.env.MC_INFERENCE = inference;
   process.env.MC_NO_STUDIO = ["consistency","meter"].includes(suite) ? "1" : "0";

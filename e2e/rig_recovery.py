@@ -57,6 +57,7 @@ PROBE = """
 """
 
 FAN = ["prop_matsuri_fan"]
+TROPHY = ["prop_trophy"]
 STICKS = ["prop_glowstick_L", "prop_glowstick_R"]
 BAND = ["prop_headband_ganbatte"]
 MIC = ["arm_L", "arm_R"]  # On this rig arm_R is the painted microphone pose.
@@ -113,6 +114,17 @@ def run_rig_recovery(show):
         manual()
         return stage.evaluate("n => rigCheck.ready[n]", before)
 
+    def assert_live_pose(props):
+        # Ask the authenticated child about its current layers without
+        # replacing its pose or restarting the audio clock.
+        count = stage.evaluate("""origin => {
+          const n=rigCheck.ready.length;
+          document.querySelector('#avatarIframe').contentWindow.postMessage({type:'AVATAR_STAGE_PING'},origin);
+          return n;
+        }""", studio)
+        stage.wait_for_function("n=>rigCheck.ready.length>n", arg=count)
+        assert_parts(stage.evaluate("n=>rigCheck.ready[n]", count), props)
+
     def pose(props, interrupt=None):
         mark = stage.evaluate("measurements.visuals.length")
         if interrupt:
@@ -134,13 +146,7 @@ def run_rig_recovery(show):
           requestAnimationFrame(()=>requestAnimationFrame(()=>{rigCheck.painted=true}));
         }""")
         rig.wait_for_function("rigCheck.painted", polling=40)
-        count = stage.evaluate("""origin => {
-          const n=rigCheck.ready.length;
-          document.querySelector('#avatarIframe').contentWindow.postMessage({type:'AVATAR_STAGE_PING'},origin);
-          return n;
-        }""", studio)
-        stage.wait_for_function("n=>rigCheck.ready.length>n", arg=count)
-        assert_parts(stage.evaluate("n=>rigCheck.ready[n]", count), props)
+        assert_live_pose(props)
         if interrupt:
             metrics["interruptions"] += 1
         else:
@@ -218,7 +224,8 @@ def run_rig_recovery(show):
         show.shot("rig-" + name)
     show.note("A25 exclusive arms and headdress", interruptions=metrics["interruptions"])
 
-    show.note("A25 WebGL context loss while the host is playing the synthetic countdown")
+    show.note("A25 pinned trophy wins over the countdown fan before and after WebGL recovery")
+    pose(TROPHY)
     rig = show.rig()
     assert rig.evaluate("""() => {
       const gl=document.querySelector('canvas').getContext('webgl2');
@@ -226,6 +233,7 @@ def run_rig_recovery(show):
       return !!window.loseRig;
     }"""), "WEBGL_lose_context is required for this suite"
     cue = speak("countdown")
+    assert_live_pose(TROPHY)
     rig.evaluate("loseRig.loseContext()")
     stage.wait_for_function("""id => measurements.visuals.some(v=>
         v.type==='AVATAR_STAGE_NOT_READY' && v.status==='context-lost') &&
@@ -236,11 +244,13 @@ def run_rig_recovery(show):
     visibility(False)
     before = stage.evaluate("rigCheck.ready.length")
     rig.evaluate("loseRig.restoreContext()")
-    assert_parts(first_frame(before), FAN)
+    assert_parts(first_frame(before), TROPHY)
     show.wait_idle()
     stage.wait_for_function("id => measurements.events.some(e=>e.event==='ended' && e.cueId===id)", arg=cue)
     stage.wait_for_function("measurements.levels.some(x=>x.audible) && !measurements.levels.at(-1).audible")
     assert rig.evaluate("!document.querySelector('canvas').getContext('webgl2').isContextLost()")
+    assert_live_pose(TROPHY)
+    metrics["trophyRetained"] = True
     show.shot("rig-restored")
     show.note("A25 recovered without restarting the countdown")
 

@@ -286,6 +286,22 @@ for (const [channel, key, label] of [
   });
 }
 
+test("preflight surfaces a degraded armature from the launcher's final check record", windows, t => {
+  const f = fixture(t);
+  const status = studio => {
+    f.env.LAUNCH = JSON.stringify({ event: "check", studio });
+    return f.json(["-CheckOnly"]);
+  };
+  const r = status({ rig: "2.4.0", armature: { fallback: true } });
+  assert.equal(r.verdict, "GO-WITH-WARNINGS");
+  assert.equal(r.checks.launcher.status, "WARN");
+  assert.match(r.warnings.join("\n"), /Studio armature.*v2\.3/);
+  assert.match(r.markdown, /Studio armature.*v2\.3/);
+  for (const studio of [null, { rig: "2.3.0" }, { rig: "2.4.0", armature: { revision: "0123456789abcdef" } }]) {
+    assert.equal(status(studio).checks.launcher.status, "PASS");
+  }
+});
+
 test("warnings accumulate and skipped Xiaomi never runs", windows, t => {
   const f = fixture(t, 2);
   f.write("scripts/start-xiaomi-bridge.ps1", "Set-Content (Join-Path $PSScriptRoot 'unexpected') 'called'\nexit 1");

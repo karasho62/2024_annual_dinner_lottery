@@ -46,7 +46,7 @@ demo_listening_browser.py room_browser.py whole.py whole_preview.py showcase.py
 TEMPLATES = [f"{stem}.{suffix}" for stem in (
     "scripts/rehearsal_room", "scripts/pose_panel"
 ) for suffix in ("py", "html")]
-STUDIO = """
+LEGACY_STUDIO = """
 package.json package-lock.json index.html config/vite.config.ts server/agentDriverCore.ts server/agentDriverPlugin.ts
 src/main.tsx src/StageApp.tsx src/index.css src/characters/registry.ts src/characters/parseRig.ts src/characters/types.ts
 src/types/live2d.ts src/types/petBridge.ts src/engine/agentTimeline.ts src/engine/bangsPassPlan.ts
@@ -57,6 +57,11 @@ src/engine/projectionInference.ts src/engine/stageAppearance.ts src/engine/stage
 src/engine/stageOrigin.ts src/engine/stageRegistration.ts src/engine/stageCameraPreview.ts src/engine/petEmbedGuard.ts
 src/engine/stageInference.worker.ts src/engine/stagePerformance.ts src/engine/stageSpeech.ts src/engine/webglRenderer.ts
 """.split()
+ARMATURE_MODULES = """
+src/characters/armature.ts src/engine/armKinematics.ts src/engine/armPass.ts src/engine/armShaders.ts
+src/engine/armTracking.ts src/engine/poseIntent.ts
+""".split()
+STUDIO = LEGACY_STUDIO + ARMATURE_MODULES
 DIST = """index.html admin.html lottery.js admin.js
 img/onigiri-shopfront.webp img/onigiri-rain.svg img/onigiri-shelf-empty.svg img/onigiri-plain.svg img/onigiri-winner.svg
 """.split() + [f"worker/{actor}-{motion}-{n:02d}.webp" for actor in ("male", "female")
@@ -141,6 +146,10 @@ def rig(studio):
     require(0 < len(model["parts"]) <= 4096)
     names = {p["src"] for p in model["parts"]}
     require(all(re.fullmatch(r"\./characters/onigiri_mc/parts/[A-Za-z0-9_.-]+\.png", p) for p in names))
+    if "armature" in model or model["version"].startswith("2.4."):
+        require(isinstance(model.get("armature"), dict))
+        # The renderer reads only this sibling. Never resolve a URL from the descriptor.
+        names.add("characters/onigiri_mc/armature.png")
     return files(base, [name, *sorted(names)])
 
 
@@ -204,7 +213,10 @@ def inputs(root, args):
 
     def projection():
         require(read(studio / "package.json")["name"] == "langcore-live2d-studio")
-        return files(studio, STUDIO, True)
+        # Preserve the original workload for pre-companion checkouts, and
+        # fingerprint the complete rendering pipeline when any of it is installed.
+        current = STUDIO if any((studio / f).is_file() for f in ARMATURE_MODULES) else LEGACY_STUDIO
+        return files(studio, current, True)
 
     return {
         "core": lambda: files(root, CORE, True),

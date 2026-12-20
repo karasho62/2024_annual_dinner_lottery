@@ -141,6 +141,10 @@ $checks.launcher = Invoke-Check 'Offline launcher check passed' {
     $j = Invoke-Status (Join-Path $RepoRoot 'start-show.ps1') $launcherFlags 150000 -PowerShell
     $c.details = $j
     if ($j.event -ne 'check') { throw "Expected launcher check event. $($j.reason)" }
+    # Earlier launcher warning events are outside the final JSON record.
+    if ($true -eq $j.studio.armature.fallback) {
+        $c.warnings += 'Studio armature unavailable. Expect classic v2.3 layers. Verify the matching character package.'
+    }
     $data = $j.eventData
     if ($data.auditMatches -eq $false) { $c.warnings += 'Audit mismatch' }
     if ($data.auditPending -eq $true) { $c.warnings += 'Audit pending' }

@@ -98,7 +98,7 @@ def exercise(show):
     show.control("set-emotion", emotion="excited")
     rig.wait_for_function("wholeActor.cues[1]?.open>1 && visualOrder.config.at(-1)?.emotion==='excited'")
 
-    show.note("Lose the actual renderer, request a wave, restore after the gesture expired")
+    show.note("Lose the renderer, then recover only the selected trophy after the wave expires")
     rig.evaluate("""() => {
       const gl = document.querySelector('canvas').getContext('webgl2');
       window.ext = gl.getExtension('WEBGL_lose_context');
@@ -117,8 +117,8 @@ def exercise(show):
     restored = rig.evaluate("at=>visualOrder.config.slice(at)", at)
     assert restored and all(m["emotion"] == "excited" and not m.get("expression")
                             and not m.get("motion") and not m["frames"] and not m["replacement"]
-                            and not m["trophy"] and not m["camera"] for m in restored), restored
-    assert not {"prop_trophy", "prop_matsuri_fan"}.intersection(parts())
+                            and m["trophy"] and not m["camera"] for m in restored), restored
+    assert {"prop_trophy", "prop_matsuri_fan"}.intersection(parts()) == {"prop_trophy"}
     assert show.get_log("media") == before
     show.wait_idle(15)
     show.clean_exit()
@@ -144,12 +144,13 @@ def exercise(show):
     show.control("set-emotion", emotion="excited")
     show.api("/admin/avatar/control", {"action":"set-expression", "expression":"wink",
                                       "props":["prop_trophy"], "motionPreset":"greet_wave"}, expected=400)
+    show.control("set-expression", props=["prop_golden_onigiri"])
     request.continue_()
     show.wait_mc(lambda d: not d["active"] and d["progress"]["completed"] == 1)
     rig.wait_for_function("wholeActor.cues[4]?.ended==='ended'")
     name = rig.evaluate("wholeActor.cues[4]")
     assert name["focusFrames"] and name["open"] and not name["vowels"] and name["starsMax"] < .02
-    assert not {"prop_trophy", "prop_matsuri_fan"}.intersection(parts())
+    assert {"prop_trophy", "prop_matsuri_fan", "prop_golden_onigiri"}.intersection(parts()) == {"prop_golden_onigiri"}
     entries = rig.evaluate("visualOrder.starts")
     assert len(entries) == 5 and entries[4]["name"]
     assert [s["rejoin"] for s in entries] == [False, False, True, True, False]

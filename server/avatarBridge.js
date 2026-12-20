@@ -70,8 +70,54 @@ const PROP_AUTO_ARM_L = Object.freeze({
   prop_feast_bowl_plain: "arm_L"
 });
 
+const POSE_IDS = new Set([...ALL_AVATAR_PROPS, ...ALL_POSE_PARTS]);
+function handMask(id) {
+  if (ALL_ARM_BOTH_PARTS.includes(id)) return 3;
+  return (ALL_ARM_L_PARTS.includes(id) || Object.hasOwn(PROP_AUTO_ARM_L, id) ? 1 : 0) |
+    (ALL_ARM_R_PARTS.includes(id) || Object.hasOwn(PROP_AUTO_ARM_R, id) ? 2 : 0);
+}
+
+// The original patch is a complete visibility table. Keep the ordered selection
+// alongside it so a default microphone and a pinned microphone stay distinct.
+function buildPoseSelection(activeIds, source = "operator") {
+  const requested = [...new Set(Array.isArray(activeIds) ? activeIds.filter(id => POSE_IDS.has(id)) : [])];
+  const ids = [];
+  let occupied = 0;
+  // Within a single preset the first compatible held item wins, including a
+  // bowl which reserves the opposite wrist for the chopsticks.
+  for (const id of [...requested.filter(p => ALL_AVATAR_PROPS.includes(p)),
+    ...requested.filter(p => ALL_POSE_PARTS.includes(p))]) {
+    const mask = handMask(id);
+    if (occupied & mask) {
+      if (!ids.some(item => PROP_AUTO_ARM_L[item] === id || PROP_AUTO_ARM_R[item] === id)) continue;
+    }
+    occupied |= mask;
+    ids.push(id);
+  }
+  const props = buildAvatarPartsPatch(ids);
+  const selected = requested.filter(id => ids.includes(id) && props[id] === true);
+  const skipped = requested.filter(id => !selected.includes(id));
+  return { props, poseIntent: { source, ids: selected, ...(skipped.length && { skipped }) } };
+}
+
+function editPoseSelection(previous, ids, rest = []) {
+  const valid = ids.filter(id => POSE_IDS.has(id));
+  if (!valid.length) return previous;
+  const used = valid.reduce((mask, id) => mask | handMask(id), 0);
+  const next = valid.every(id => previous.includes(id)) ? previous.filter(id => !valid.includes(id)) :
+    [...previous.filter(id => !valid.includes(id) && !(handMask(id) & used)), ...valid];
+  // A deliberately selected free hand can return after a temporary grip.
+  // Never keep a hidden object, microphone, chopsticks or paired costume.
+  for (const id of rest) {
+    if (id !== "arm_R" && id !== "arm_R_chopsticks" &&
+        (ALL_ARM_L_PARTS.includes(id) || ALL_ARM_R_PARTS.includes(id)) &&
+        !next.some(active => handMask(active) & handMask(id))) next.push(id);
+  }
+  return next;
+}
+
 function buildAvatarPartsPatch(activeIds = []) {
-  const set = new Set(Array.isArray(activeIds) ? activeIds : []);
+  const set = new Set(Array.isArray(activeIds) ? activeIds.filter(id => POSE_IDS.has(id)) : []);
   const patch = {};
   for (const propId of ALL_AVATAR_PROPS) {
     patch[propId] = set.has(propId);
@@ -672,6 +718,8 @@ module.exports = {
   ALL_AVATAR_PROPS,
   ALL_POSE_PARTS,
   buildAvatarPartsPatch,
+  buildPoseSelection,
+  editPoseSelection,
   MOTION_PRESETS,
   mapLogicalExpressionToStudio,
   createAvatarBridge

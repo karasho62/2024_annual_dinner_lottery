@@ -415,6 +415,112 @@ function diskInfo(targetDir) {
   }
 }
 
+// A companion atlas is optional. Derive its fixed sibling location locally.
+// The offline builder verifies all RGBA, grip and layer fingerprints. Startup
+// only checks the descriptor and PNG framing without decoding a second model.
+function companionInfo(rig, rigFile) {
+  if (!Object.hasOwn(rig, "armature") && !/^2\.4\./.test(rig.version)) return;
+  const atlas = path.join(path.dirname(rigFile), "armature.png");
+  const descriptor = rig.armature;
+  const record = value => value && typeof value === "object" && !Array.isArray(value);
+  const vector = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+  const valid = () => {
+    if (!record(descriptor)) return false;
+    const { schema, revision, registration, width, height, sprites, grips, objects, pairHalfSpan } = descriptor;
+    if (schema !== 1 || width < 8 ||
+        ![revision, registration].every(v => typeof v === "string" && /^[a-f0-9]{16}$/.test(v)) ||
+        ![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 4096) ||
+        ![sprites, grips, objects, pairHalfSpan].every(record) || Object.keys(sprites).length > 64) return false;
+    const pairs = ["heart", "heart_hollow", "onigiri"];
+    const palms = ["thin", "thick", "support", "mic"];
+    // Public v2.4 contract from scripts/onigiri_rig_v24.py. Keep the launcher
+    // independent of the private builder, its dependencies and source plates.
+    const byGrip = {
+      support: ["trophy", "golden_onigiri", "full_tea_cup", "feast_bowl_plain", "feast_rice_chopsticks", "hana_onigiri_snack"],
+      thin: ["matsuri_fan"],
+      thick: ["glowstick_L", "glowstick_R", "cheer_glowstick", "party_popper"]
+    };
+    const tags = new Map([["arm_L", "wave"], ["arm_R", "mic"]]);
+    for (const [side, names] of Object.entries({
+      L: ["idle", "cheer", "thumbsup", "finger_heart", "mini_heart"],
+      R: ["idle", "cheer", "thumbsup", "wave", "chopsticks"],
+      both: [...pairs, "heart_glow"]
+    })) {
+      for (const name of names) tags.set("arm_" + side + "_" + name, side === "both" ? "both_" + name : name);
+    }
+    const partIds = new Set(rig.parts.map(p => p.id));
+    if (!partIds.has("face_base")) return false;
+    for (const part of rig.parts) {
+      if (!/^arm_(?:L|R|both_)/.test(part.id)) continue;
+      if (!tags.has(part.id) || (part.poseTag && part.poseTag !== tags.get(part.id))) return false;
+      tags.delete(part.id);
+    }
+    if (tags.size || Object.keys(pairHalfSpan).length !== pairs.length) return false;
+    const required = ["wave", "idle", "cheer", "thumbsup", "finger_heart", "mini_heart",
+      "heart_light", "finger_heart_light", "mini_heart_light", "edge_L", "edge_R", "loop_L", "loop_R",
+      "fold_L", "fold_R", "chopsticks", "chopsticks_front", "chopsticks_item", "mic_item",
+      ...pairs, ...palms, ...palms.map(p => p + "_front")];
+    for (const [grip, names] of Object.entries(byGrip)) {
+      for (const suffix of names) {
+        const name = "prop_" + suffix;
+        if (!partIds.has(name) || objects[name] !== grip) return false;
+        required.push(name);
+      }
+    }
+    if (Object.keys(objects).length !== Object.values(byGrip).flat().length ||
+        required.some(id => !Object.hasOwn(sprites, id))) return false;
+    // Include the eight registration pixels in the occupied atlas area.
+    const boxes = [[0, 0, 8, 1]];
+    for (const [name, item] of Object.entries(sprites)) {
+      if (!/^[a-z][a-zA-Z_0-9]{0,47}$/.test(name) || !vector(item?.uv, 4) || !item.uv.every(Number.isInteger) ||
+          !vector(item.rect, 4) || item.rect.some(n => Math.abs(n) > 512) ||
+          (name.startsWith("prop_") && !Object.hasOwn(objects, name))) return false;
+      const [x, y, w, h] = item.uv;
+      const [, , rw, rh] = item.rect;
+      if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height || rw <= 0 || rh <= 0 ||
+          (name.startsWith("prop_") && (rw !== w || rh !== h)) ||
+          boxes.some(([u, v, du, dv]) => x < u + du && u < x + w && y < v + dv && v < y + h)) return false;
+      boxes.push(item.uv);
+    }
+    const within = (key, px, py) => {
+      const [x, y, w, h] = sprites[key].rect;
+      return px >= x && px < x + w && py >= y && py < y + h;
+    };
+    if (!Object.keys(objects).every(key => within(key, 0, 0))) return false;
+    for (const key of palms) {
+      const p = grips[key];
+      if (!vector(p, 2) || p.some(n => Math.abs(n) > 128) || !within(key, p[0], p[1])) return false;
+    }
+    return pairs.every(key => {
+      const half = pairHalfSpan[key];
+      return Number.isFinite(half) && half >= 64 && half <= 128 && within(key, -half, 0) && within(key, half, 0);
+    });
+  };
+  let reason = "invalid armature metadata";
+  try {
+    if (valid()) {
+      reason = "missing or unreadable armature.png";
+      if (regular(atlas)) {
+        const fd = fs.openSync(atlas, "r");
+        try {
+          const size = fs.fstatSync(fd).size;
+          const header = Buffer.alloc(33), end = Buffer.alloc(12);
+          reason = "invalid armature.png header, dimensions or tail";
+          if (size > 57 && fs.readSync(fd, header, 0, header.length, 0) === header.length &&
+              fs.readSync(fd, end, 0, end.length, size - end.length) === end.length &&
+              header.subarray(0, 16).toString("hex") === "89504e470d0a1a0a0000000d49484452" &&
+              header.readUInt32BE(16) === descriptor.width && header.readUInt32BE(20) === descriptor.height &&
+              header[24] === 8 && header[25] === 6 && end.toString("hex") === "0000000049454e44ae426082") {
+            return { revision: descriptor.revision, width: descriptor.width, height: descriptor.height };
+          }
+        } finally { fs.closeSync(fd); }
+      }
+    }
+  } catch { /* Keep the mandatory base rig available even if the atlas disappears. */ }
+  log("warning", { reason: "Studio " + reason + ". Continuing with the classic v2.3 fallback layers." });
+  return { fallback: true };
+}
+
 function studioInfo(c) {
   const file = name => path.join(c.studioDir, name);
   check(regular(file("package.json")) && regular(file("config/vite.config.ts")) &&
@@ -433,7 +539,9 @@ function studioInfo(c) {
   const lockFile = regular(file("package-lock.json")) ? file("package-lock.json") : file("package.json");
   const lockSha = sha(fs.readFileSync(lockFile)).slice(0, 16);
   const viteCacheName = "vite-" + vite.version + "-" + lockSha;
-  return { version: pkg.version, vite: vite.version, lockSha, viteCacheName, rig: rig.version, sha256: sha(bytes) };
+  const armature = companionInfo(rig, file("public/" + RIG));
+  return { version: pkg.version, vite: vite.version, lockSha, viteCacheName, rig: rig.version, sha256: sha(bytes),
+    ...(armature && { armature }) };
 }
 
 function readPracticeVideo(file) {
@@ -1072,7 +1180,7 @@ function formatErrorReason(err) {
 }
 
 module.exports = { VITE, leaseBuild, pruneShowDist, BUILD_OWNER_MARKER, BUILDS,
-  verifyData, service, SERVICE_STARTUP_TIMEOUT_MS,
+  verifyData, studioInfo, service, SERVICE_STARTUP_TIMEOUT_MS,
   verifyMirror, buildChildEnv, buildStudioEnv, closeChildren, startDependencies,
   formatErrorReason };
 

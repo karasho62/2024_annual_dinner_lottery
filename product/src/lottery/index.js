@@ -2028,7 +2028,7 @@ function bindEvents() {
         shortcut.expectedPosition = view?.director?.position ?? null;
         shortcut.expectedFailure = view?.director?.failureId ?? null;
       }
-      if (["set-mode", "resume"].includes(shortcut.action)) {
+      if (["set-mode", "resume", "set-expression"].includes(shortcut.action)) {
         shortcut.expectedPlaybackRevision = view?.director?.playbackRevision ?? null;
       }
       void postJson("/api/admin/avatar/control", shortcut, {

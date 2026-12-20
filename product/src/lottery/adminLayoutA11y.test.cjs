@@ -241,3 +241,18 @@ test('Face buttons preserve props and structural updates retain the original fac
   assert.equal(select.value, '');
   assert.equal(document.activeElement, select);
 });
+
+
+test('winner highlight keeps its speaking cues without interpolating a filter over the MC', () => {
+  const sheet = css('lottery/index.css');
+  const card = sheet.match(/^\.winner-card\s*\{([^}]*)\}/m)?.[1];
+  const speaking = sheet.match(/^\.winner-card\.is-speaking-highlight\s*\{([^}]*)\}/m)?.[1];
+  assert.ok(card && speaking);
+  assert.match(card, /transition:\s*transform\b/);
+  assert.match(speaking, /filter:\s*drop-shadow\(/);
+  for (const rule of [card, speaking]) {
+    for (const [,value] of rule.matchAll(/\btransition(?:-property)?\s*:\s*([^;}]+)/g)) {
+      assert.doesNotMatch(value, /\b(?:all|filter)\b/, 'the name shadow must switch immediately');
+    }
+  }
+});

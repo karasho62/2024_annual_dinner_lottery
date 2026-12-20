@@ -1048,6 +1048,7 @@ function bindEvents() {
       } else if (actionEl.dataset.clearProps === "true") {
         payload.props = [];
       }
+      if (actionEl.dataset.poseEdit === "toggle") payload.poseEdit = "toggle";
       handleAvatarControl(payload);
     } else if (action === "avatar-speak-preset") {
       const presetId = actionEl.dataset.presetId;
@@ -3048,7 +3049,7 @@ function renderAimcSection() {
     )
     .join("");
 
-  const renderHotkeyList = list =>
+  const renderHotkeyList = (list, editProps = false) =>
     list
       .map(b => {
         const propsAttr = b.props
@@ -3057,7 +3058,8 @@ function renderAimcSection() {
             ? `data-prop="${escapeHtml(b.prop)}"`
             : b.clearProps === true ? `data-clear-props="true"` : "";
         const motionAttr = b.motion ? `data-motion="${escapeHtml(b.motion)}"` : "";
-        return `<button type="button" class="btn btn-secondary btn-sm" data-action="avatar-cmd" data-cmd="set-expression" data-expression="${escapeHtml(b.expr)}" ${propsAttr} ${motionAttr}>${b.label}${b.key ? ` <kbd>⇧ ${b.key}</kbd>` : ""}</button>`;
+        const edit = editProps && !b.clearProps ? 'data-pose-edit="toggle" aria-pressed="false"' : "";
+        return `<button type="button" class="btn btn-secondary btn-sm" data-action="avatar-cmd" data-cmd="set-expression" data-expression="${escapeHtml(b.expr)}" ${propsAttr} ${motionAttr} ${edit}>${b.label}${b.key ? ` <kbd>⇧ ${b.key}</kbd>` : ""}</button>`;
       })
       .join("");
 
@@ -3103,14 +3105,17 @@ function renderAimcSection() {
     { label: "🏆 迷你金獎盃", expr: "starry", prop: "prop_trophy" },
     { label: "🪭 祭典應援扇", expr: "starry", prop: "prop_matsuri_fan" },
     { label: "✨ 雙支應援棒", expr: "starry", prop: "prop_cheer_glowstick" },
+    { label: "🟡 左金棒", expr: "starry", prop: "prop_glowstick_L" },
+    { label: "🔴 右紅棒", expr: "starry", prop: "prop_glowstick_R" },
     { label: "🔴🟡 雙棒打Call", expr: "starry", props: "prop_glowstick_R,prop_glowstick_L,prop_headband_ganbatte", motion: "dance_groove" },
     { label: "🎌 必勝頭帶", expr: "happy", prop: "prop_headband_ganbatte" },
     { label: "🥢 拿筷子吃飯", expr: "feast_happy", prop: "prop_feast_bowl_plain", motion: "feast_chew" },
+    { label: "🍵 熱茶", expr: "happy", prop: "prop_full_tea_cup" },
     { label: "🍙 華御結御結", expr: "feast_happy", prop: "prop_hana_onigiri_snack" },
     { label: "🎉 派對拉炮", expr: "happy", prop: "prop_party_popper" },
     { label: "🕶️ 派對墨鏡", expr: "smug", prop: "prop_party_shades" },
     { label: "🧹 清空道具", expr: "default", clearProps: true }
-  ]);
+  ], true);
 
   const soundboardHtml = soundboard
     .map(
@@ -4136,6 +4141,9 @@ async function handleVideoControl(payload, { silent = false } = {}) {
 }
 
 async function handleAvatarControl(payload) {
+  if (payload.action === "set-expression" && !Object.hasOwn(payload, "expectedPlaybackRevision")) {
+    payload = { ...payload, expectedPlaybackRevision: ui.state?.director?.playbackRevision ?? null };
+  }
   const { httpOk, data, networkError } = await apiRequest("/api/admin/avatar/control", {
     method: "POST",
     body: JSON.stringify(payload)

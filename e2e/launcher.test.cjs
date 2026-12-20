@@ -49,6 +49,107 @@ function distFixture(t) {
   return dist;
 }
 
+test("Studio launcher checks the optional armature without weakening base-rig checks", t => {
+  const { studioInfo } = require(ENTRY);
+  const { armature, products } = require("../scripts/onigiri_mc_v24_manifest.json");
+  const { crc32, deflateSync } = require("node:zlib");
+  const dir = fixture(t);
+  const inspect = () => studioInfo({ studioDir: dir });
+  const put = (name, data) => {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data));
+  };
+  const pngChunk = (name, bytes) => {
+    const data = Buffer.alloc(bytes.length + 12);
+    data.writeUInt32BE(bytes.length);
+    data.write(name, 4);
+    bytes.copy(data, 8);
+    data.writeUInt32BE(crc32(data.subarray(4, -4)), data.length - 4);
+    return data;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(armature.width);
+  header.writeUInt32BE(armature.height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(Buffer.alloc((armature.width * 4 + 1) * armature.height), { level: 1 })),
+    pngChunk("IEND", Buffer.alloc(0))]);
+  put("package.json", { name: "langcore-live2d-studio", version: "0.0.1" });
+  put("config/vite.config.ts", {});
+  put("node_modules/vite/package.json", { name: "vite", version: "1.0.0" });
+  const ids = Object.keys(products).filter(file => file.startsWith("parts/")).map(file => path.basename(file, ".png"));
+  assert.equal(ids.length, 65);
+  const parts = ids.map(id => ({ id, src: "./characters/onigiri_mc/parts/" + id + ".png" }));
+  for (const part of parts) put("public/" + part.src, Buffer.from("base fixture"));
+  const character = "public/characters/onigiri_mc/";
+  const spec = { schema: 2, version: "2.3.0", modelName: "onigiri-mc", parts };
+  const save = () => put(character + "rig.json", spec);
+  const warnings = [];
+  t.mock.method(console, "log", line => warnings.push(JSON.parse(line)));
+  save();
+  assert.equal(inspect().armature, undefined);
+  spec.version = "2.4.0";
+  const expectFallback = () => {
+    save();
+    assert.deepEqual(inspect().armature, { fallback: true });
+    const entry = warnings.pop();
+    assert.equal(entry.event, "warning");
+    assert.match(entry.reason, /armature.*classic v2\.3 fallback/);
+    assert.ok(!entry.reason.includes(dir));
+  };
+  expectFallback();
+  spec.armature = structuredClone(armature);
+  expectFallback();
+  put(character + "armature.png", png.subarray(0, -1));
+  expectFallback();
+  put(character + "armature.png", png);
+  assert.equal(inspect().armature.revision, armature.revision);
+  spec.armature.width++;
+  expectFallback();
+  // Every registered sprite is needed, even if it appears only during a
+  // transition (sleeve edges) or with a particular prop (cords, small lights).
+  for (const id of Object.keys(armature.sprites)) {
+    spec.armature = structuredClone(armature);
+    delete spec.armature.sprites[id];
+    expectFallback();
+  }
+  for (const invalidate of [
+    a => { a.objects.prop_trophy = "thin"; },
+    a => { a.sprites.mic.uv = [...a.sprites.wave.uv]; },
+    a => { a.sprites.prop_trophy.rect[2]++; },
+    a => { a.sprites.prop_trophy.rect[0] = 1; },
+    a => { a.grips.thick = [127,127]; },
+    a => { a.sprites.heart.rect[0] = -1; },
+    a => { a.pairHalfSpan.extra = 80; }
+  ]) {
+    spec.armature = structuredClone(armature);
+    invalidate(spec.armature);
+    expectFallback();
+  }
+  spec.armature = structuredClone(armature);
+  const left = parts.find(p => p.id === "arm_L");
+  left.poseTag = "wave";
+  save();
+  assert.equal(inspect().armature.revision, armature.revision);
+  left.poseTag = "mic";
+  expectFallback();
+  delete left.poseTag;
+  left.id = "arm_R";
+  expectFallback();
+  left.id = "arm_L";
+  spec.armature = structuredClone(armature);
+  delete spec.armature.registration;
+  expectFallback();
+  spec.armature = structuredClone(armature);
+  spec.armature.sprites.wave.uv[0] = -1;
+  expectFallback();
+  assert.deepEqual(warnings, []);
+  fs.unlinkSync(path.join(dir, "public", parts[0].src));
+  assert.throws(inspect, /Incompatible or incomplete Studio rig/);
+});
+
 async function listen(port = 0) {
   const server = net.createServer(socket => socket.destroy()).listen({ host: HOST, port, exclusive: true });
   await once(server, "listening");

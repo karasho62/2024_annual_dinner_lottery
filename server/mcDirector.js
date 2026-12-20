@@ -48,6 +48,13 @@ function createDirector({
   let message = "";
   let lastEnded = "";
   let playbackRevision = randomUUID();
+  let offStageRevision = randomUUID();
+  function renewPlaybackRevision() {
+    playbackRevision = randomUUID();
+    offStageRevision = randomUUID();
+  }
+  let operatorPose;
+  let restingArms = [];
   let muteDeadline = null;
   let closed = false;
   let sfxMuted = false;
@@ -55,12 +62,16 @@ function createDirector({
   const av = () => getShow().avatar;
   const role = () => ({ voiceId: av().voiceId, personality, emotion });
   const blocked = () => !av().enabled || av().slotOverride === "hidden" || getShow().video.active;
+  // A command made while the character is off stage must never become
+  // valid just because it arrived after the operator restored the rig.
+  // Keep both revisions stable during reads and renew them together.
+  const playbackToken = () => blocked() || NO_RIG.has(mode) ? offStageRevision : playbackRevision;
   const automatic = () => !NO_SPEECH.has(mode) && mode !== "manual";
   const enabled = () => !blocked() && !NO_SPEECH.has(mode);
   const failureAtPosition = () => Boolean(lastFailed && sequence?.items[sequence.next] === lastFailed.item);
   const view = () => ({
     mode, autoGestureSwap, micLocked, noRig: NO_RIG.has(mode), personality, emotion, pendingRole, pendingRoleId,
-    playbackRevision, pendingMode, paused, revision, message,
+    playbackRevision: playbackToken(), pendingMode, paused, revision, message,
     segment: segment?.kind || null, mute: mute.status, panicRevision, lastEnded,
     sfxMuted, sfxVolume,
     active: active ? { id: active.id, kind: active.item.kind, status: active.status, text: active.item.text } : null,
@@ -244,7 +255,7 @@ function createDirector({
     // can therefore have the same page revision and next position.
     lastFailed = { id: randomUUID(), item, held: Boolean(sequence && (sequence.hold || paused || !automatic())) };
   }
-  function stop(reason, { hold = true, panic = false, remember = false } = {}) {
+  function stop(reason, { hold = true, panic = false, remember = false, keepWardrobe = !hold } = {}) {
     if (closed) return;
     generation++;
     clearTimeout(guard);
@@ -255,13 +266,21 @@ function createDirector({
     else if (!remember) lastFailed = null;
     active = null;
     pendingInsert = null;
-    if (panic || pendingMode) playbackRevision = randomUUID();
+    // Fence delayed controls whenever a stop discards the operator's hands.
+    // A change of output lease alone preserves the current wardrobe.
+    if (!keepWardrobe || panic || pendingMode) renewPlaybackRevision();
     pendingMode = null;
     paused = hold;
     if (sequence && hold) sequence.hold = true;
     message = reason;
+    if (!keepWardrobe || panic) {
+      operatorPose = undefined;
+      restingArms = [];
+      if (av().props?.length) updateAvatar({ action: "set-expression", props: [] });
+    }
     highlight();
-    const seq = channel.send("stop", { panic, ...(panic && { showSeq: getShow().showSeq }) });
+    const seq = channel.send("stop", { panic, ...(panic && { showSeq: getShow().showSeq }),
+      ...(keepWardrobe && operatorPose?.length && !panic && { keepWardrobe: true }) });
     clearTimeout(muteDeadline);
     muteDeadline = null;
     if (panic) {
@@ -283,9 +302,15 @@ function createDirector({
   }
   function lost(reason) {
     if (closed) return;
-    stop(reason, { remember: true });
+    // The detached output must stop. Only the director's explicitly selected
+    // costume can pass to an authorized replacement, never the interrupted cue.
+    stop(reason, { remember: true, keepWardrobe: true });
     if (!av().enabled) mute.status = "unknown";
     notify("mc-offline");
+  }
+  function wardrobeSnapshot() {
+    if (!operatorPose || closed || blocked() || NO_RIG.has(mode)) return;
+    return { playbackRevision, ...bridge.buildPoseSelection(operatorPose) };
   }
   function playbackFailure(id, reason) {
     if (active?.id !== id) return;
@@ -322,7 +347,7 @@ function createDirector({
       ...(card ? { card } : {}),
       ...(phrase ? { phrase } : {}),
       ...(choreography ? { choreography: { ...choreography, props: [...choreography.props] } } : {}),
-      props: bridge.buildAvatarPartsPatch(propList),
+      ...bridge.buildPoseSelection(isName ? [] : propList, "cue"),
       nameReading: isName,
       segments: Array.isArray(clip?.segments)
         ? clip.segments.map(({ lang, startMs, endMs, text, visemes }) => ({
@@ -621,14 +646,14 @@ function createDirector({
     // queued card or reset the cursor. Only cancel a pending return to the rig.
     if (next === mode && NO_RIG.has(next)) {
       if (pendingMode) {
-        playbackRevision = randomUUID();
+        renewPlaybackRevision();
         pendingMode = null;
         notify("mc-mode");
       }
       return ok();
     }
     if (active && next !== mode && !NO_RIG.has(next)) {
-      if (pendingMode !== next) playbackRevision = randomUUID();
+      if (pendingMode !== next) renewPlaybackRevision();
       pendingInsert = null;
       pendingMode = next;
       notify();
@@ -636,11 +661,9 @@ function createDirector({
     }
     const previous = mode;
     if (NO_RIG.has(next)) {
-      // Invalidate requests sent before the operator switched to fallback.
-      if (!pendingMode) playbackRevision = randomUUID();
       stop("請核對進度後手動繼續");
     } else if (pendingMode) {
-      playbackRevision = randomUUID();
+      renewPlaybackRevision();
     }
     mode = next;
     pendingMode = null;
@@ -753,7 +776,7 @@ function createDirector({
       clearTimeout(muteDeadline);
       muteDeadline = null;
       panicRevision = null;
-      playbackRevision = randomUUID();
+      renewPlaybackRevision();
       if (sequence) sequence.revision = randomUUID();
       updateAvatar({ action });
       paused = true;
@@ -766,8 +789,8 @@ function createDirector({
     }
     if (!av().enabled && action !== "dismiss") return fail("緊急停止中，請先按獨立恢復鍵");
     // Older consoles may omit the revision. Panic and restore have separate guards.
-    const stalePlayback = Object.hasOwn(cmd, "expectedPlaybackRevision") && cmd.expectedPlaybackRevision !== playbackRevision;
-    if (action === "set-mode" && stalePlayback) {
+    const stalePlayback = Object.hasOwn(cmd, "expectedPlaybackRevision") && cmd.expectedPlaybackRevision !== playbackToken();
+    if ((action === "set-mode" || action === "set-expression") && stalePlayback) {
       return fail("播報狀態已改變，請核對後重試");
     }
     switch (action) {
@@ -901,23 +924,63 @@ function createDirector({
       case "set-award-presenter":
       case "set-lottery-mute":
       case "set-expression": {
-        if (action === "set-expression" && active?.item.kind === "name") {
+        const editing = action === "set-expression";
+        const reading = editing && active?.item.kind === "name";
+        const supplied = editing && Array.isArray(cmd.props);
+        const toggle = supplied && cmd.poseEdit === "toggle";
+        if (editing && (NO_RIG.has(mode) || blocked())) {
+          // Old panels can save a face while a video is on air. Never queue
+          // their bundled hands, motion or props for a subsequent operator.
+          if (!getShow().video.active || toggle || Object.hasOwn(cmd, "expectedPlaybackRevision") ||
+              !["expression", "mouth", "leftEye", "rightEye"].some(key => Object.hasOwn(cmd, key))) {
+            return fail("目前未顯示主持，請在回到舞台後再選擇");
+          }
+          const saved = updateAvatar({ ...cmd, props: undefined });
+          if (!saved.ok) return saved;
+          break;
+        }
+        const items = supplied ? cmd.props.filter(id => bridge.ALL_AVATAR_PROPS.includes(id)) : [];
+        if (toggle && (!items.length || items.length !== cmd.props.length)) return fail("無效的道具切換");
+        // A name accepts only a queued wardrobe change. It must never change
+        // the live voice, gesture, expression or highlight.
+        if (reading && !(supplied && items.length === cmd.props.length && (!cmd.motionPreset || toggle))) {
           return fail("讀名期間維持原有姿勢，請在讀完後再選動作");
         }
-        const r = updateAvatar(cmd);
+        const current = operatorPose ?? [];
+        const removing = toggle && cmd.props.length > 0 && cmd.props.every(id => current.includes(id));
+        const motionPreset = editing && !removing && !reading && Object.hasOwn(bridge.MOTION_PRESETS, cmd.motionPreset)
+          ? cmd.motionPreset : undefined;
+        const temporary = motionPreset && !toggle && (!supplied || !cmd.props.length ||
+          ["listening", "introduce", "name_nod", "photo", "double_cheer", "hat_tip_bow", "dance_groove"].includes(motionPreset) && !items.length ||
+          (motionPreset === "void_shrug" && items.every(id => id === "prop_void_sweat")));
+        const selection = supplied || motionPreset
+          ? bridge.buildPoseSelection(toggle ? bridge.editPoseSelection(current, cmd.props, restingArms) : cmd.props,
+            temporary ? "cue" : "operator")
+          : undefined;
+        if (supplied && cmd.props.length && !removing && !selection.poseIntent.ids.length) return fail("無效的手勢或道具");
+        const r = updateAvatar(reading ? { action, props: selection.poseIntent.ids } :
+          selection ? { ...cmd, props: temporary ? current : selection.poseIntent.ids } : cmd);
         if (!r.ok) return r;
         if (r.interruptRequired) stop("主持已暫停");
-        if (action === "set-expression" && !getShow().video.active && !NO_RIG.has(mode)) {
+        if (editing) {
+          if (selection?.poseIntent.source === "operator") {
+            operatorPose = [...selection.poseIntent.ids];
+            if (!toggle) restingArms = operatorPose.filter(id => /^arm_[LR]/.test(id) &&
+              id !== "arm_R" && id !== "arm_R_chopsticks");
+          }
           const expression = bridge.mapLogicalExpressionToStudio(av().expression);
-          if (!Array.isArray(cmd.props) && !cmd.motionPreset) {
+          if (!selection) {
             configure({ expression });
             break;
           }
-          const motionPreset = Object.hasOwn(bridge.MOTION_PRESETS, cmd.motionPreset) ? cmd.motionPreset : undefined;
+          if (reading) {
+            channel.send("config", { config: { mode, ...selection, replaceGesture: true, wardrobeOnly: true } });
+            break;
+          }
           const keyframes = bridge.MOTION_PRESETS[motionPreset] || [];
           configure({
             expression,
-            props: bridge.buildAvatarPartsPatch(av().props),
+            ...selection,
             // A selected pose (including idle) replaces the previous manual
             // action. Emotion changes and the speech timeline are independent.
             replaceGesture: true, motionPreset, keyframes, durationMs: (keyframes.at(-1)?.t || 0) * 1000
@@ -958,7 +1021,7 @@ function createDirector({
     return null;
   }
   const voidPromptPending = () => voidPrompt() !== null;
-  return { view, role, control, report, round, page, exitAward, speak, handoffPending,
+  return { view, role, control, report, round, page, exitAward, speak, handoffPending, wardrobeSnapshot,
     playRecordedClip, isRecordedClipProtected,
     voidPrompt, voidPromptPending, onVoid, lost, stop, close, reconcilePackRoles };
 }
