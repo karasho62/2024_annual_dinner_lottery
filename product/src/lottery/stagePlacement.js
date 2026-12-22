@@ -82,6 +82,8 @@ export function createStagePlacement(dom, post, moved, relayout) {
     }
     if (renderer !== data.renderer) {
       renderer = data.renderer;
+      // Presence may sample this renderer before its first floor layout.
+      movement = "waiting";
       freshAt = null;
       pose = fixed;
       lastTransform = undefined;
@@ -209,7 +211,6 @@ export function createStagePlacement(dom, post, moved, relayout) {
     if (renderer !== "3d") {
       if (requested() === "3d" || settings.renderer === "2d" || wantsPainted()) command(now, 0);
       clean();
-      movement = requested() === "3d" ? fallback ? "fallback" : "waiting" : "ready";
       return;
     }
     if (requested() !== "3d") command(now, 0);
@@ -293,6 +294,14 @@ export function createStagePlacement(dom, post, moved, relayout) {
     command(now, dx, body.w, speed);
     if (Math.abs(dx) > .00001 || cue) wake();
   }
+  function movementStatus() {
+    if (!visible) return "hidden";
+    if (renderer === "3d") return movement;
+    // The 2D actor has no floor animation. Report its live load status
+    // even when a retry or another failure arrives between frames.
+    if (requested() !== "3d") return "ready";
+    return fallback ? "fallback" : "waiting";
+  }
   function appearanceStats() {
     if (!renderer) return {};
     const requestedAppearance = wantsPainted() ? "painted" : requested() === "3d" ? "3d" : "classic";
@@ -310,7 +319,7 @@ export function createStagePlacement(dom, post, moved, relayout) {
     url, sync, bounds,
     command: m => accept(m, true),
     side: () => renderer === "3d" ? lockedSide : null,
-    stats: () => ({ renderer, ...appearanceStats(), movement: visible ? movement : "hidden",
+    stats: () => ({ renderer, ...appearanceStats(), movement: movementStatus(),
       stageX: active && x != null ? footX : undefined,
       tracking3d: active && mode === "full" ? (performance.now() - freshAt > 650 ? "lost" : pose.tracking3d) : "manual" }),
     resize() { layoutAt = 0; wake(); },
