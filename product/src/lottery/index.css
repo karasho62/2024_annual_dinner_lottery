@@ -899,6 +899,17 @@ button {
   pointer-events: none;
 }
 
+/* Render the painted iframe at projection density. The inverse transform
+   keeps its outer rectangle, gaze coordinates and name lane unchanged.
+   Leave classic and the 3D floor's independent camera at their own scale. */
+.avatar-stage-slot[data-appearance="painted"] .avatar-iframe {
+  --portrait-density: clamp(1, var(--projection-scale, 1), 2.25);
+  width: calc(100% * var(--portrait-density));
+  height: calc(100% * var(--portrait-density));
+  transform-origin: top left;
+  transform: scale(calc(1 / var(--portrait-density)));
+}
+
 .avatar-stage-slot[data-floor="on"] {
   inset: 0 auto auto 0;
   transform-origin: top left;
