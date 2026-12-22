@@ -22,7 +22,8 @@ const opening = {
 const wave = { expression:"amused", props:{prop_trophy:true}, replaceGesture:true,
   motionPreset:"greet_wave", keyframes:[{t:0},{t:1}], durationMs:1000 };
 
-async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {}, timed = false) {
+const timeOrigin = 1765000000123.25;
+async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {}, timed = false, originMs = timeOrigin) {
   const timers = new Map();
   let timer = 0;
   const posts = [], reports = [], callbacks = {}, sources = [], presences = [];
@@ -56,7 +57,7 @@ async function projection(runs = [[120,660],[920,2060]], isVideoQuiet, lease = {
     window:{ addEventListener:listen }, document:{addEventListener(){}}, navigator:{},
     sessionStorage:{removeItem(){}}, location:{origin:"https://stage.invalid", href:"https://stage.invalid/"},
     crypto:{randomUUID:()=>String(++uuid)}, URL, URLSearchParams, AbortController, AbortSignal, AudioContext,
-    performance:{ now:()=>now, getEntriesByType:()=>[] },
+    performance:{ timeOrigin:originMs, now:()=>now, getEntriesByType:()=>[] },
     setInterval(){},
     setTimeout(fn, delay) {
       if (!timed) { fn(); return 0; }
@@ -185,7 +186,8 @@ test("withdraw for 370 ms once, then atomically hold through decoding and the no
     h.play(firstName);
     const preparation=h.configs().at(-1);
     assert.equal(preparation.prepareName,true,report);
-    assert.deepEqual(Object.keys(preparation).sort(),["prepareName","seq","stageInstance","type"]);
+    assert.deepEqual(Object.keys(preparation).sort(),["prepareName","prepareNameAt","seq","stageInstance","type"]);
+    assert.equal(preparation.prepareNameAt,timeOrigin);
     h.rig("AVATAR_STAGE_STATUS","name-lead",{paintedNameLead:false});
     await h.advance(369);
     assert.equal(leads(h).length,1);
@@ -193,6 +195,7 @@ test("withdraw for 370 ms once, then atomically hold through decoding and the no
     await h.advance(1);
     assert.equal(h.configs().at(-1).prepareName,false);
     assert.equal(h.configs().at(-1).holdForName,true);
+    assert.equal(h.configs().at(-1).prepareNameAt,preparation.prepareNameAt);
     assert.equal(h.sources.length,0);
     await h.release();
     assert.equal(h.sources.length,1);
@@ -205,6 +208,51 @@ test("withdraw for 370 ms once, then atomically hold through decoding and the no
     await settle();
     assert.equal(leads(h).length,2);
     assert.deepEqual(h.starts().map(m=>m.cueId),["call","next"]);
+  }
+});
+
+test("the visual start belongs to one play through renderer loss, decoding and audio rejoin", async () => {
+  const h=await timedProjection();
+  await h.advance(53.5);
+  h.play(firstName);
+  const start=timeOrigin+53.5;
+  assert.equal(h.configs().at(-1).prepareNameAt,start);
+  await h.advance(24);
+  h.lose();
+  await settle();
+  h.restore();
+  assert.equal(h.configs().at(-1).holdForName,true);
+  assert.equal(h.configs().at(-1).prepareNameAt,start);
+  await h.release();
+  assert.equal(h.sources.length,1); // loss releases the audio gate immediately
+  const {seq,cueId}=h.starts().at(-1);
+  h.rig("AVATAR_STAGE_STATUS","error",{detail:"audio-frame-timeout",seq,cueId});
+  assert.equal(h.configs().at(-1).prepareNameAt,start);
+  h.lose();
+  h.restore();
+  assert.equal(h.configs().at(-1).prepareNameAt,start);
+  h.send("stop",{});
+  h.lose();
+  h.restore();
+  assert.equal(h.configs().at(-1).prepareNameAt,undefined);
+  h.play(firstName); // a new play can reuse the same cueId without a lead
+  assert.equal(h.configs().at(-1).holdForName,true);
+  assert.equal(h.configs().at(-1).prepareNameAt,undefined);
+});
+
+test("a missing or invalid cross-window origin leaves the existing lead and audio deadline intact", async () => {
+  for (const origin of [null,0,-1,"123",Infinity,NaN]) {
+    const h=await projection(undefined,undefined,{},true,origin);
+    h.rig("AVATAR_STAGE_READY",undefined,painted);
+    h.play(firstName);
+    await h.release();
+    assert.equal(h.configs().at(-1).prepareName,true);
+    assert.equal(h.configs().at(-1).prepareNameAt,undefined);
+    await h.advance(369);
+    assert.equal(h.sources.length,0);
+    await h.advance(1);
+    assert.equal(h.sources.length,1);
+    assert.equal(h.configs().at(-1).prepareNameAt,undefined);
   }
 });
 

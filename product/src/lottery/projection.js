@@ -138,6 +138,9 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
   // A name owns the hands during award synchronization and audio decoding.
   // From the first real sample, Studio's normal speech clock owns the hold.
   let loadingName;
+  // Only this play can replay its visual start on READY. Cue IDs can be
+  // reused, and neither this clock nor the cue belongs in saved settings.
+  const nameLeadTimes = new WeakMap();
   const stats = { audioReady: false, silent: true, cameraActive: false };
   function owns() {
     if (primary && performance.now() >= leaseDeadline) lose();
@@ -481,7 +484,8 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     config({ mode: d.mode || "auto", autoGestureSwap: d.autoGestureSwap ?? true, micLocked: d.micLocked ?? false,
       leftEye: av.leftEye ?? "inherit", rightEye: av.rightEye ?? "inherit", mouth: av.mouth ?? "inherit",
       personality: d.personality, emotion: d.emotion,
-      ...lastVisual, ...operatorPose, holdForName: !!reading, startCamera });
+      ...lastVisual, ...operatorPose, holdForName: !!reading,
+      ...(reading && nameLeadTimes.get(loadingName || item.cue)), startCamera });
     if (item && !item.done && !item.cue.silent && !item.cue.noRig &&
         Number.isFinite(item.start)) rejoinCue = item.cue;
   }
@@ -645,7 +649,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
         // Studio has expired its visual cue, but this name is still playing.
         // Keep the wardrobe hidden until the same route resumes or ends.
         if (item.cue.nameReading && rigReady && owns() && !isPanicked) {
-          post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: true });
+          post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: true, ...nameLeadTimes.get(item.cue) });
         }
       }
     } else if (m.status === "camera-devices" && Array.isArray(m.devices)) {
@@ -1084,7 +1088,7 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
     pending.leadUntil = 0;
     if (hold) loadingName = pending.cue;
     post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, prepareName: false,
-      ...(hold && { holdForName: true }) });
+      ...(hold && { holdForName: true, ...nameLeadTimes.get(pending.cue) }) });
   }
   function cancelPendingAwardPlay() {
     const pending = pendingAwardPlay;
@@ -1147,7 +1151,11 @@ export function createProjection({ iframe, onOwner, onRig, onRefresh, onDismiss,
           !latest?.director?.noRig && !hidden.has(latest?.director?.mode) && !speechBlocked(latest)) {
         leadWanted = false;
         leadUntil = now + Math.min(370, awardSyncTimeoutMs);
-        post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, prepareName: true });
+        // Optional protocol-2 field, in monotonic milliseconds across windows.
+        // Count the delivery and first-frame delay inside the existing lead.
+        if (Number.isFinite(performance.timeOrigin) && performance.timeOrigin > 0)
+          nameLeadTimes.set(cue, { prepareNameAt: performance.timeOrigin + now });
+        post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, prepareName: true, ...nameLeadTimes.get(cue) });
       } else {
         loadingName = cue;
         if (rigReady) post({ type: "AVATAR_STAGE_CONFIG", seq: ++localSeq, holdForName: true });
